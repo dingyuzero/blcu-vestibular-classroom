@@ -6,7 +6,7 @@
 
 - 网站地址：<https://dingyuzero.github.io/blcu-vestibular-classroom/>
 - 源码仓库：<https://github.com/dingyuzero/blcu-vestibular-classroom>
-- 版本：1.1.0，文档日期：2026-12-03。
+- 版本：1.1.1，文档日期：2026-12-03。
 - [版本下载](https://github.com/dingyuzero/blcu-vestibular-classroom/releases)提供离线 HTML、源码与说明文档。
 
 ## 课堂怎样操作

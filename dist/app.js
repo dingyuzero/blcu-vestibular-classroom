@@ -489,6 +489,11 @@
     const on = $("#sidebar").classList.toggle("open");
     $("#menu").setAttribute("aria-expanded", String(on));
   };
+  document.querySelector('a[href="#main"]').onclick = (e) => {
+    e.preventDefault();
+    $("#main").focus();
+    $("#main").scrollIntoView({ block: "start" });
+  };
   document.addEventListener("click", (e) => {
     if (!e.target.closest("#sidebar,#menu")) {
       $("#sidebar").classList.remove("open");
