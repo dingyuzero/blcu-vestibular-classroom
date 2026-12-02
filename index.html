@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      name="description"
+      content="北京语言大学 Ding Lab 眩晕与平衡障碍教学实验室。用可操作的图形理解前庭生理、检查、疾病证据与康复。"
+    />
+    <meta name="theme-color" content="#103b4a" />
+    <title>眩晕与平衡障碍教学实验室 · 北京语言大学 Ding Lab</title>
+    <link rel="icon" type="image/svg+xml" href="icon.svg" />
+    <link rel="stylesheet" href="styles.css?v=1.0.0" />
+    <script defer src="physiology.js?v=1.0.0"></script>
+    <script defer src="assessment.js?v=1.0.0"></script>
+    <script defer src="diseases.js?v=1.0.0"></script>
+    <script defer src="rehabilitation.js?v=1.0.0"></script>
+    <script defer src="practice.js?v=1.0.0"></script>
+    <script defer src="app.js?v=1.0.0"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">跳到内容</a>
+    <aside class="sidebar" id="sidebar">
+      <a class="brand" href="#home"
+        ><svg viewBox="0 0 48 48" aria-hidden="true">
+          <circle cx="24" cy="24" r="17" />
+          <ellipse
+            cx="24"
+            cy="24"
+            rx="8"
+            ry="21"
+            transform="rotate(40 24 24)"
+          />
+          <path d="M9 35Q23 17 39 23" />
+          <circle cx="24" cy="24" r="3" /></svg
+        ><span>北京语言大学 Ding Lab<small>眩晕与平衡障碍</small></span></a
+      >
+      <nav id="course-nav" aria-label="课程导航"></nav>
+      <div class="sidebar-bottom">
+        <span>听力语言与康复专业</span><a href="#guide">课堂指南与下载</a
+        ><a href="#sources">文献与学习资源</a>
+      </div>
+    </aside>
+    <div class="workspace">
+      <header class="topbar">
+        <button
+          class="icon-button"
+          id="menu"
+          aria-expanded="false"
+          aria-controls="sidebar"
+          aria-label="打开课程导航"
+        >
+          ☰</button
+        ><span id="breadcrumb">课程工作台</span>
+        <div class="header-actions">
+          <button id="find" class="quiet">查找实验 <kbd>/</kbd></button
+          ><button id="present" class="quiet" aria-pressed="false">
+            课堂演示
+          </button>
+        </div>
+      </header>
+      <main id="main" tabindex="-1"></main>
+      <footer>
+        北京语言大学 Ding Lab <span>从运动感觉，走向临床理解。</span
+        ><a href="#guide">v1.0.0</a>
+      </footer>
+    </div>
+    <dialog id="search-dialog">
+      <div class="dialog-top">
+        <h2>查找一个概念</h2>
+        <button id="close-search" class="icon-button" aria-label="关闭搜索">
+          ×
+        </button>
+      </div>
+      <label class="search-field"
+        ><span class="sr-only">实验名称或关键词</span
+        ><input
+          id="search-input"
+          type="search"
+          placeholder="如：眼震、vHIT、耳石、跌倒…"
+          autocomplete="off"
+      /></label>
+      <div id="search-results"></div>
+    </dialog>
+    <div id="toast" role="status" aria-live="polite"></div>
+    <noscript>请启用 JavaScript，以使用交互图形。</noscript>
+  </body>
+</html>
