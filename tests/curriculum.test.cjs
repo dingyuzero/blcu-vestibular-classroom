@@ -30,3 +30,26 @@ test("all 28 lessons expose complete comparisons and finite renderings for prese
     }
   }
 });
+test("combined control extremes remain interpretable across all 1132 combinations", () => {
+  let count = 0;
+  for (const l of lessons) {
+    let states = [{}];
+    for (const c of l.controls) {
+      const values =
+        c.type === "range" ? [c.min, c.max] : c.options.map((o) => o.value);
+      states = states.flatMap((s) => values.map((v) => ({ ...s, [c.id]: v })));
+    }
+    for (const state of states) {
+      const r = l.render(state);
+      count++;
+      assert.ok(r.svg && r.feedback, l.id);
+      assert.doesNotMatch(
+        r.svg + r.feedback + JSON.stringify(r.metrics),
+        /NaN|Infinity|undefined/,
+        l.id + JSON.stringify(state),
+      );
+      assert.ok(Array.isArray(r.metrics), l.id);
+    }
+  }
+  assert.equal(count, 1132);
+});

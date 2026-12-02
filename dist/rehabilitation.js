@@ -67,12 +67,85 @@
       eye = +s.gain * required;
     return { h, target, required, eye, gaze: h + eye, slip: target - h - eye };
   };
-  const balanceModel = (s) => ({
-    width: s.feet === "wide" ? 150 : s.feet === "together" ? 70 : 28,
-    vision: s.vision === "open",
-    surface: s.surface === "firm",
-    support: s.support === "yes",
-  });
+  const balanceModel = (s) => {
+    const spacing = { wide: 150, together: 40, tandem: 0 }[s.feet];
+    const width = spacing / 2 + 17.5;
+    const offset = +(s.offset || 0) * 0.925;
+    return {
+      width,
+      spacing,
+      offset,
+      within: Math.abs(offset) <= width,
+      vision: s.vision === "open",
+      surface: s.surface === "firm",
+      support: s.support === "yes",
+    };
+  };
+  const outcomeModel = (s) => {
+    const improved = s.scenario !== "discordant",
+      full = s.scenario === "aligned";
+    const goal = {
+      walk: {
+        label: "独自去附近商店",
+        task: "转头步行10米的停顿",
+        before: 3,
+        after: full ? 0 : improved ? 1 : 3,
+        unit: "次",
+        activity: "一周独立去商店",
+        base: 0,
+        follow: full ? 4 : improved ? 2 : 0,
+        activityUnit: "次",
+      },
+      read: {
+        label: "走动后能看清标签",
+        task: "步行后读对5个标签",
+        before: 2,
+        after: improved ? 5 : 2,
+        unit: "个",
+        activity: "一周独立完成购物",
+        base: 0,
+        follow: full ? 4 : improved ? 2 : 0,
+        activityUnit: "次",
+      },
+      work: {
+        label: "恢复通勤与工作",
+        task: "模拟通勤转头找站牌",
+        before: 2,
+        after: full ? 5 : improved ? 4 : 2,
+        unit: "个 / 5个",
+        activity: "一周独立通勤",
+        base: 0,
+        follow: full ? 5 : improved ? 3 : 0,
+        activityUnit: "天",
+      },
+    }[s.goal];
+    return {
+      goal,
+      rows: [
+        {
+          level: "身体功能",
+          measure: "同条件 vHIT 增益",
+          before: "0.50",
+          after: s.scenario === "task" ? "0.55" : "0.80",
+          direction: "指标升高",
+        },
+        {
+          level: "活动",
+          measure: goal.task,
+          before: goal.before + " " + goal.unit,
+          after: goal.after + " " + goal.unit,
+          direction: goal.after === goal.before ? "暂未改变" : "任务改善",
+        },
+        {
+          level: "参与",
+          measure: goal.activity,
+          before: goal.base + " " + goal.activityUnit,
+          after: goal.follow + " " + goal.activityUnit,
+          direction: goal.follow === 0 ? "仍未恢复" : "已开展活动",
+        },
+      ],
+    };
+  };
   const lessons = [
     {
       id: "gaze-training",
@@ -96,7 +169,7 @@
         { label: "补偿恰好到位", values: { gain: 1 } },
         {
           label: "目标也向反方向移动",
-          values: { target: "opposite", gain: 0.6 },
+          values: { target: "opposite" },
         },
       ],
       render(s) {
@@ -245,7 +318,6 @@
           svg: svg(n[0] + "机制示意", body),
           feedback: `${n[0]}利用“${n[1]}”，目标是${n[2]}。${best === s.strategy ? "它与当前困难的主要机制相衔接。" : "当前困难通常还需优先考虑" + names[best][0] + "，并根据检查与任务表现组合干预。"}`,
           metrics: [
-            { label: "当前机制", value: n[0] },
             {
               label: "功能目标",
               value: {
@@ -267,7 +339,7 @@
       chapter: "rehabilitation",
       title: "平衡任务怎样进阶",
       question: "一次改变一个条件，究竟增加了哪一种要求？",
-      lead: "保持其他条件不变，分别缩小支撑面、闭眼或换成柔软表面。看可用信息与支撑范围怎样变化。",
+      lead: "先把重心投影向一侧移动，再保持这个位置改成并脚或前后脚。比较同一个橙点是否仍在支撑范围内；另看闭眼和地面改变了哪类信息。",
       controls: [
         select("feet", "站姿", "wide", [
           ["wide", "双脚分开"],
@@ -286,6 +358,7 @@
           ["yes", "有扶持与近身保护"],
           ["no", "没有近身保护"],
         ]),
+        range("offset", "重心左右位置（相对分脚半宽）", 0, -100, 100, 5, "%"),
       ],
       presets: [
         {
@@ -295,10 +368,15 @@
             vision: "open",
             surface: "firm",
             support: "yes",
+            offset: 0,
           },
         },
-        { label: "只缩小支撑面", values: { feet: "tandem" } },
-        { label: "只改变视觉条件", values: { feet: "wide", vision: "closed" } },
+        {
+          label: "分脚站立，重心右移50%",
+          values: { feet: "wide", offset: 50 },
+        },
+        { label: "保持重心，改成前后脚", values: { feet: "tandem" } },
+        { label: "只改变视觉条件", values: { vision: "closed" } },
       ],
       render(s) {
         const m = balanceModel(s),
@@ -306,31 +384,32 @@
         let body =
           t(45, 40, "支撑范围", C.ink, 25) +
           rect(70, 340, 360, 55, m.surface ? "#dee8ed" : "#e9ddf7") +
+          `<rect x="${230 - w}" y="${s.feet === "tandem" ? 190 : 245}" width="${w * 2}" height="${s.feet === "tandem" ? 150 : 65}" fill="#e6f4f3" stroke="${C.teal}" stroke-width="2"/>` +
           rect(
-            230 - w,
-            s.feet === "tandem" ? 175 : 190,
-            w * 2,
-            s.feet === "tandem" ? 175 : 140,
-            "#e6f4f3",
-            C.teal,
-          ) +
-          rect(
-            s.feet === "tandem" ? 217.5 : 230 - w + 12,
+            230 - m.spacing / 2 - 17.5,
             s.feet === "tandem" ? 190 : 245,
-            25,
+            35,
             65,
             "#155b70",
           ) +
           rect(
-            s.feet === "tandem" ? 217.5 : 230 + w - 37,
+            230 + m.spacing / 2 - 17.5,
             s.feet === "tandem" ? 275 : 245,
-            25,
+            35,
             65,
             "#155b70",
           ) +
-          circle(230, 260, 10, C.orange) +
-          t(230, 160, "身体重心投影", C.orange, 22, "middle") +
-          line(230, 170, 230, 247, C.orange, 2) +
+          line(230 - 92.5, 277, 230 + 92.5, 277, C.orange, 2, "4 5") +
+          circle(230 + m.offset, 277, 10, C.orange, "white") +
+          t(230, 115, "橙点：重心投影", C.orange, 22, "middle") +
+          t(
+            230,
+            155,
+            m.within ? "仍在双脚支撑范围内" : "已越出双脚支撑范围",
+            m.within ? C.teal : C.orange,
+            22,
+            "middle",
+          ) +
           t(
             250,
             425,
@@ -352,23 +431,15 @@
         });
         return {
           svg: svg("站姿与感觉条件比较", body),
-          feedback: `${s.feet === "tandem" ? "前后脚一线使左右支撑范围变窄。" : s.feet === "together" ? "并脚减少横向支撑范围。" : "分脚保留较宽的支撑范围。"}${m.vision ? "睁眼时可以参考环境。" : "闭眼后需要更多利用其他可用感觉。"}${m.surface ? "地面较稳定。" : "柔软表面改变足底和关节反馈。"}${m.support ? "比较时保留保护条件。" : "先安排扶持与近身保护，再讨论增加难度。"}`,
+          feedback: `${s.feet === "tandem" ? "前后脚一线使左右支撑范围变窄。" : s.feet === "together" ? "并脚减少横向支撑范围。" : "分脚保留较宽的支撑范围。"}${m.within ? "当前重心投影仍在图示双脚支撑范围内。" : "当前重心投影已越出双脚支撑范围；要维持这个位置，需要迈步或借助扶持来改变支撑条件。"}${m.vision ? "睁眼可参考环境。" : "闭眼移除了视觉参照，并不改变双脚的几何范围。"}${m.surface ? "地面较稳定。" : "柔软表面改变足底和关节反馈。"}${m.support ? "比较时保留保护条件。" : "先安排扶持与近身保护。"}`,
           metrics: [
             {
-              label: "主要改变",
-              value:
-                s.feet === "tandem"
-                  ? "支撑面缩小"
-                  : !m.vision
-                    ? "视觉输入减少"
-                    : !m.surface
-                      ? "地面信息改变"
-                      : "起始任务",
+              label: "重心与双脚支撑范围",
+              value: m.within ? "范围内" : "范围外",
             },
-            { label: "进阶原则", value: "一次改一个条件" },
           ],
           explanation:
-            "支撑面为俯视示意，橙点只表示重心投影；本图不输出跌倒概率。",
+            "俯视静态示意：浅青区域由双脚接触地面的外缘围成，橙点按同一参照移动。扶持可增加身体的外部支持；实际站立还包含持续的运动调整。",
         };
       },
       takeaway:
@@ -462,10 +533,7 @@
         return {
           svg: svg("夜间环境风险改造", body),
           feedback: `当前还有 ${n} 个图中环境问题需要处理。${s.light === "bright" ? "夜灯提供视觉参照；" : ""}${s.rug === "clear" ? "清理动线减少绊倒机会；" : ""}${s.rail === "present" ? "扶手提供可用支持。" : ""}${s.standing === "yes" ? "起身时眼前发黑提示还要评估全身性因素，不能只用耳石解释。" : "环境调整与个人功能评估共同制定预防计划。"}`,
-          metrics: [
-            { label: "图中待处理的环境问题", value: n + " 项" },
-            { label: "计数含义", value: "逐项清单，不是风险评分" },
-          ],
+          metrics: [{ label: "图中待处理的环境问题", value: n + " 项" }],
         };
       },
       takeaway:
@@ -494,7 +562,7 @@
           label: "儿童只回答“没有晕”",
           values: { age: "child", approach: "single" },
         },
-        { label: "补充游戏与家长观察", values: { approach: "adapt" } },
+        { label: "结合具体活动和相关观察", values: { approach: "adapt" } },
         {
           label: "老年人的生活任务",
           values: { age: "older", approach: "adapt" },
@@ -561,12 +629,6 @@
             : "仅问“有没有眩晕”容易遗漏不稳、视物跳动或活动受限。改用具体场景，观察学生能补充哪类信息。",
           metrics: [
             {
-              label: "当前人群",
-              value: { child: "学龄儿童", adult: "成人", older: "老年人" }[
-                s.age
-              ],
-            },
-            {
               label: "收集的信息层面",
               value: active ? "症状 + 任务 + 参与" : "笼统症状",
             },
@@ -582,7 +644,7 @@
       chapter: "rehabilitation",
       title: "康复效果看哪一层",
       question: "一个检查指标改善了，是否就等于生活已经恢复？",
-      lead: "比较三个虚构随访情境，把检查表现、任务能力和生活参与放在同一图中。",
+      lead: "先只看检查，再逐层打开任务和生活记录。改变本人目标，查看应该随访的具体任务怎样变化。每一行都保留自己的单位。",
       controls: [
         select("scenario", "随访情境", "discordant", [
           ["discordant", "检查改善，活动仍受限"],
@@ -594,51 +656,57 @@
           ["read", "走动后能看清标签"],
           ["work", "恢复通勤与工作"],
         ]),
+        select("reveal", "查看到哪一层", "test", [
+          ["test", "先看检查"],
+          ["task", "再看任务"],
+          ["all", "最后看生活参与"],
+        ]),
       ],
       presets: [
-        { label: "仅检查指标改善", values: { scenario: "discordant" } },
-        { label: "生活任务先改善", values: { scenario: "task" } },
-        { label: "多个目标共同改善", values: { scenario: "aligned" } },
+        {
+          label: "检查改善，生活还未恢复",
+          values: { scenario: "discordant", reveal: "all" },
+        },
+        {
+          label: "生活任务先改善",
+          values: { scenario: "task", reveal: "all" },
+        },
+        {
+          label: "多个层面共同改善",
+          values: { scenario: "aligned", reveal: "all" },
+        },
       ],
       render(s) {
-        const data = {
-          discordant: [80, 35, 20],
-          task: [40, 75, 65],
-          aligned: [80, 80, 80],
-        }[s.scenario];
-        let body = t(50, 45, "三个层面的变化可以不同步", C.ink, 26);
-        for (let i = 0; i < 3; i++) {
-          const y = 105 + i * 105;
+        const m = outcomeModel(s),
+          revealed = { test: 0, task: 1, all: 2 }[s.reveal || "all"];
+        let body =
+          t(45, 38, "虚构随访：" + m.goal.label, C.ink, 26) +
+          t(535, 88, "首次", C.muted, 21, "middle") +
+          t(725, 88, "随访", C.muted, 21, "middle");
+        m.rows.forEach((row, i) => {
+          const y = 108 + i * 105,
+            shown = i <= revealed;
           body +=
-            t(55, y + 30, ["检查表现", "任务能力", "生活参与"][i], C.ink, 24) +
-            rect(240, y, 565, 40, "#e9f0f4") +
-            rect(
-              240,
-              y,
-              (565 * data[i]) / 100,
-              40,
-              [C.purple, C.teal, C.orange][i],
-            ) +
-            t(
-              245,
-              y + 72,
-              [
-                "如：眼头反射结果",
-                "如：转头步行是否清楚稳定",
-                "如：是否恢复重要活动",
-              ][i],
-              C.muted,
-              21,
-            );
-        }
+            rect(40, y, 820, 90, shown ? "#edf7f8" : "#f2f4f7") +
+            t(60, y + 31, row.level, [C.purple, C.teal, C.orange][i], 22) +
+            t(60, y + 65, row.measure, C.ink, 20);
+          body += shown
+            ? t(535, y + 52, row.before, C.muted, 25, "middle") +
+              t(725, y + 52, row.after, C.teal, 25, "middle")
+            : t(630, y + 52, "打开这一层，再下结论", C.muted, 22, "middle");
+        });
+        body += t(45, 450, "同条件重复测量 · 各行使用各自单位", C.muted, 19);
         return {
           svg: svg("检查任务参与三个层面", body),
-          feedback: `当前目标是“${{ walk: "独自去附近商店", read: "走动后能看清标签", work: "恢复通勤与工作" }[s.goal]}”。${s.scenario === "discordant" ? "检查改善后，仍要追问任务困难、信心和环境障碍。" : s.scenario === "task" ? "检查变化较小，功能策略和任务练习仍可能带来有意义的生活改善。" : "多个层面一致改善时，再核对是否达到了本人重视的目标。"}`,
-          metrics: [
-            { label: "观察层面", value: "身体功能 / 活动 / 参与" },
-            { label: "随访重点", value: "与本人目标对照" },
-          ],
-          explanation: "条长是虚构情境的相对示意，不对应量表分数或疗效预测。",
+          feedback:
+            revealed === 0
+              ? "目前只看到了检查增益的变化，还不知道实际任务与生活是否恢复。打开下一层，寻找与本人目标相关的证据。"
+              : revealed === 1
+                ? `任务记录显示：${m.rows[1].measure}，由${m.rows[1].before}变为${m.rows[1].after}。继续看生活参与，判断能力是否在日常活动中用起来。`
+                : `当前目标是“${m.goal.label}”。${s.scenario === "discordant" ? "检查增益提高，但任务与生活记录未改变；仍要追问具体困难和环境障碍。" : s.scenario === "task" ? "检查变化较小，任务与生活活动已经改善；功能策略与任务练习的价值需要从这些记录里观察。" : "多个层面共同改善，再和本人确认是否达到重视的目标。"}`,
+          metrics: [],
+          explanation:
+            "虚构随访记录；每行保留自己的单位，在相同任务与测量条件下比较前后变化。",
         };
       },
       takeaway:
@@ -648,5 +716,5 @@
   ];
   globalThis.VEST_LESSONS = (globalThis.VEST_LESSONS || []).concat(lessons);
   if (typeof module !== "undefined")
-    module.exports = { lessons, modelGaze, balanceModel };
+    module.exports = { lessons, modelGaze, balanceModel, outcomeModel };
 })();

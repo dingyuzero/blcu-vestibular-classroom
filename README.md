@@ -6,8 +6,16 @@
 
 - 网站地址：<https://dingyuzero.github.io/blcu-vestibular-classroom/>
 - 源码仓库：<https://github.com/dingyuzero/blcu-vestibular-classroom>
-- 版本：1.0.0，文档日期：2026-12-03。
+- 版本：1.1.0，文档日期：2026-12-03。
 - [版本下载](https://github.com/dingyuzero/blcu-vestibular-classroom/releases)提供离线 HTML、源码与说明文档。
+
+## 课堂怎样操作
+
+28 个实验均可先“保留作对照”，改变条件后切换查看前后图形和参数差异。连续参数既可拖动滑块，也可直接输入数值。6 个过程实验提供播放、暂停、回到起点及 0.5、1、2 倍演示速度；生理时间仍以图内坐标和单位为准。
+
+首页提供“从转头到看清”“从站稳到生活任务”“从病史到下一步”三条课堂路线。课堂链接和 JSON 可以一起保存当前参数、对照参数及路线；单文件 HTML 可复制到其他电脑离线使用。
+
+本版重点完善了 vHIT 时序和读数、VEMP 肌电校正、冷热绝对反应与不对称的区别、听力复查叠图、四条件站立对照，以及用具体首次/随访记录讨论康复效果。
 
 ## 课程结构
 
@@ -23,7 +31,7 @@
 
 ## 直接运行
 
-网站采用原生 JavaScript 和 SVG，无第三方运行依赖。
+网站采用原生 JavaScript 和 SVG，无第三方运行依赖。`dist/classroom-core.js` 负责课堂状态、条件控件、对照差异、播放进度和路线；各实验模块提供纯模型与图形。
 
 ```powershell
 python -m http.server 8766 --bind 127.0.0.1 --directory dist

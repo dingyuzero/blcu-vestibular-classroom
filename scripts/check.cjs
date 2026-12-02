@@ -20,7 +20,7 @@ const files = [
   "practice.js",
   "app.js",
 ];
-for (const name of files)
+for (const name of [...files, "classroom-core.js"])
   new vm.Script(fs.readFileSync(path.join(dist, name), "utf8"), {
     filename: name,
   });
@@ -50,7 +50,7 @@ console.log(
   JSON.stringify({
     lessons: lessons.length,
     localReferences: refs,
-    syntaxChecks: files.length,
+    syntaxChecks: files.length + 1,
     documentCopies: docs.length,
   }),
 );

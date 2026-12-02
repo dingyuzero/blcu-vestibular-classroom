@@ -1,6 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const A = require("../dist/assessment.js");
+const classroom = require("../dist/classroom-core.js");
 const defaults = (l) =>
   Object.fromEntries(l.controls.map((c) => [c.id, c.value]));
 test("all six assessment lessons and every comparison render a finite labelled diagram and current explanation", () => {
@@ -13,7 +14,7 @@ test("all six assessment lessons and every comparison render a finite labelled d
       assert.match(r.svg, /<title>/);
       assert.doesNotMatch(r.svg, /NaN|Infinity|undefined/);
       assert.ok(r.feedback.length > 15, l.id);
-      assert.ok(r.metrics.length >= 2);
+      assert.ok(r.metrics.length >= 1);
     }
   }
 });
@@ -89,8 +90,8 @@ test("vHIT smooth response retains its true gain while changing saccade timing a
   for (const t of [0, 50, 75, 100, 175, 250])
     assert.equal(ideal.head(t), ideal.recorded(t));
   const early = A.hitModel({ gain: 0.5, saccade: 85, artifact: "clean" });
-  assert.ok(early.catchup(85) > clean.catchup(85));
-  assert.ok(clean.catchup(175) > early.catchup(175));
+  assert.ok(early.catchup(105) > clean.catchup(105));
+  assert.ok(clean.catchup(195) > early.catchup(195));
 });
 test("simulated vHIT compensatory saccade restores the missing integrated eye rotation", () => {
   const r = A.hitModel({ gain: 0.5, saccade: 175, artifact: "clean" });
@@ -105,23 +106,18 @@ test("simulated vHIT compensatory saccade restores the missing integrated eye ro
   assert.ok(Math.abs(headAngle - 14) < 1e-6);
   assert.ok(Math.abs(eyeAngle - headAngle) < 1e-6);
 });
-test("VEMP activation affects amplitude without changing pathway or peak timing", () => {
-  const full = A.vempModel({ type: "c", activation: 100, age: "younger" }),
-    weak = A.vempModel({ type: "c", activation: 20, age: "younger" });
+test("VEMP emg affects amplitude without changing pathway or peak timing", () => {
+  const full = A.vempModel({ type: "c", emg: 100, age: "younger" }),
+    weak = A.vempModel({ type: "c", emg: 20, age: "younger" });
   assert.equal(full.record, weak.record);
   assert.equal(full.organ, weak.organ);
   assert.ok(Math.abs(weak.trace(13) / full.trace(13) - 0.2) < 1e-12);
-  assert.equal(
-    A.vempModel({ type: "c", activation: 0, age: "younger" }).trace(13),
-    0,
-  );
+  assert.equal(A.vempModel({ type: "c", emg: 0, age: "younger" }).trace(13), 0);
   assert.ok(full.trace(13) > 0 && full.trace(23) < 0);
-  const o = A.vempModel({ type: "o", activation: 100, age: "younger" });
+  const o = A.vempModel({ type: "o", emg: 100, age: "younger" });
   assert.ok(o.trace(10) < 0 && o.trace(15) > 0);
   assert.match(o.record, /对侧/);
-  assert.ok(
-    A.vempModel({ type: "o", activation: 100, age: "older" }).scale < o.scale,
-  );
+  assert.ok(A.vempModel({ type: "o", emg: 100, age: "older" }).scale < o.scale);
 });
 test("sensory conditions remove visual input and reduce surface information without assigning a lesion side", () => {
   const base = A.postureModel({
@@ -233,4 +229,263 @@ test("all legal categorical combinations and numeric limits render without nonfi
     }
     visit(0, {});
   }
+});
+
+test("history duration is represented by a physical time scale and episode bracket", () => {
+  for (const pattern of ["episodic", "continuous"])
+    for (const trigger of ["starts", "worsens", "none"]) {
+      for (const [duration, expectedSeconds] of [
+        ["seconds", 20],
+        ["minutes", 1200],
+        ["hours", 3600],
+        ["days", 172800],
+      ]) {
+        const m = A.historyModel({ pattern, trigger, duration });
+        assert.equal(m.durationSeconds, expectedSeconds);
+        assert.ok(
+          Math.abs(m.windowSeconds * m.episodeWidth - expectedSeconds) < 1e-8,
+        );
+      }
+    }
+});
+
+test("vHIT saccade onset and head-motion boundary agree, including crossing the boundary", () => {
+  for (const onset of [80, 135, 140, 175, 210]) {
+    const m = A.hitModel({
+      gain: 0.5,
+      saccade: onset,
+      artifact: "clean",
+      probe: onset,
+    });
+    assert.equal(m.catchup(onset - 1), 0);
+    assert.equal(m.catchup(onset), 0);
+    assert.ok(m.catchup(onset + 1) > 0);
+    assert.equal(m.catchup(onset + 40), 0);
+    assert.equal(m.catchup(onset + 41), 0);
+    assert.equal(m.covert, onset < 140);
+  }
+  const after = A.hitModel({
+    gain: 0.5,
+    saccade: 175,
+    artifact: "clean",
+    probe: 195,
+  });
+  assert.equal(after.probeRatio, null);
+  assert.ok(after.recorded(195) > 0);
+  const actual = A.hitModel({
+    gain: 0.5,
+    saccade: 80,
+    artifact: "slip",
+    probe: 100,
+  });
+  assert.ok(actual.probeRatio > actual.gain);
+});
+
+test("cVEMP normalization cancels muscle scaling while oVEMP depends on gaze instead of neck activity", () => {
+  const small = A.vempModel({
+    type: "c",
+    emg: 40,
+    age: "younger",
+    gaze: "forward",
+  });
+  const large = A.vempModel({
+    type: "c",
+    emg: 160,
+    age: "younger",
+    gaze: "up",
+  });
+  assert.ok(Math.abs(large.peakToPeak / small.peakToPeak - 4) < 1e-12);
+  assert.equal(large.normalizedPP, small.normalizedPP);
+  for (const t of [10, 13, 23, 30])
+    assert.equal(large.normalized(t), small.normalized(t));
+  const relaxed = A.vempModel({ type: "c", emg: 0, age: "younger" });
+  assert.equal(relaxed.normalizedPP, null);
+  assert.equal(relaxed.normalized(13), null);
+  const up = A.vempModel({ type: "o", emg: 0, gaze: "up", age: "younger" });
+  const up2 = A.vempModel({ type: "o", emg: 200, gaze: "up", age: "younger" });
+  const forward = A.vempModel({
+    type: "o",
+    emg: 200,
+    gaze: "forward",
+    age: "younger",
+  });
+  assert.equal(up.peakToPeak, up2.peakToPeak);
+  assert.ok(up.peakToPeak > forward.peakToPeak);
+});
+
+test("caloric symmetry is unchanged by uniform scaling but total response distinguishes the two", () => {
+  const strong = A.caloricModel({ rw: 20, rc: 20, lw: 20, lc: 20 });
+  const small = A.caloricModel({ rw: 2, rc: 2, lw: 2, lc: 2 });
+  assert.equal(small.uw, strong.uw);
+  assert.equal(small.dp, strong.dp);
+  assert.equal(strong.total, 10 * small.total);
+});
+
+test("follow-up hearing reads frequency-specific change against a retained first measurement", () => {
+  const l = A.lessons.find((x) => x.id === "hearing");
+  const low = l.render({ ...defaults(l), visit: "repeat", frequency: "250" });
+  const high = l.render({ ...defaults(l), visit: "repeat", frequency: "8000" });
+  assert.match(low.svg, /灰虚线：第一次右气导/);
+  assert.match(low.feedback, /听阈降低 25 dB/);
+  assert.match(high.feedback, /两次相同/);
+  const initialHigh = l.render({
+    ...defaults(l),
+    visit: "first",
+    frequency: "8000",
+  });
+  assert.equal(
+    initialHigh.metrics.find((m) => m.label === "当前频率的气骨导间距").value,
+    "未测骨导",
+  );
+});
+
+test("VEMP result cards distinguish raw microvolts, unitless correction and an undefined zero-EMG ratio", () => {
+  const lesson = A.lessons.find((l) => l.id === "vemp");
+  const state = defaults(lesson);
+  const small = lesson.render({ ...state, type: "c", emg: 40 });
+  const large = lesson.render({ ...state, type: "c", emg: 160 });
+  const raw = (r) => r.metrics.find((m) => m.label === "原始峰峰幅度（模拟）");
+  const corrected = (r) =>
+    r.metrics.find((m) => m.label === "校正峰峰幅度（无量纲）");
+  assert.match(raw(small).value, /μV$/);
+  assert.ok(
+    Math.abs(parseFloat(raw(large).value) / parseFloat(raw(small).value) - 4) <
+      0.01,
+  );
+  assert.equal(corrected(small).value, corrected(large).value);
+  assert.ok(
+    Math.abs(
+      parseFloat(corrected(small).value) - parseFloat(raw(small).value) / 40,
+    ) < 0.01,
+  );
+  const zero = lesson.render({ ...state, type: "c", emg: 0 });
+  assert.equal(raw(zero).value, "0 μV");
+  assert.match(corrected(zero).value, /未定义/);
+  const ocular = lesson.render({ ...state, type: "o", gaze: "up" });
+  assert.equal(ocular.metrics.length, 1);
+  assert.ok(raw(ocular));
+  assert.equal(corrected(ocular), undefined);
+});
+
+test("local-action presets preserve other nondefault parameters through classroom.change", () => {
+  const comparisons = [
+    {
+      id: "posture",
+      label: "只闭眼",
+      before: { eyes: "open", surface: "foam", profile: "vestibular" },
+      expected: { eyes: "closed", surface: "foam", profile: "vestibular" },
+    },
+    {
+      id: "posture",
+      label: "闭眼，再换泡沫",
+      before: { eyes: "open", surface: "firm", profile: "visual" },
+      expected: { eyes: "closed", surface: "foam", profile: "visual" },
+    },
+    {
+      id: "vhit",
+      label: "同样眼动，加上滑移",
+      before: { gain: 0.8, saccade: 100, artifact: "clean", probe: 125 },
+      expected: { gain: 0.8, saccade: 100, artifact: "slip", probe: 125 },
+    },
+    {
+      id: "hearing",
+      label: "加入一小时自发发作",
+      before: {
+        pattern: "conductive",
+        visit: "first",
+        frequency: "8000",
+        context: "unknown",
+      },
+      expected: {
+        pattern: "conductive",
+        visit: "first",
+        frequency: "8000",
+        context: "episodic",
+      },
+    },
+  ];
+  for (const c of comparisons) {
+    const lesson = A.lessons.find((l) => l.id === c.id);
+    const preset = lesson.presets.find((p) => p.label === c.label);
+    const after = classroom.change(lesson, c.before, preset.values);
+    assert.deepEqual(after, c.expected, c.id + " / " + c.label);
+    if (c.id === "hearing") {
+      const result = lesson.render(after);
+      assert.match(result.feedback, /气骨导间距/);
+      assert.match(result.feedback, /进一步询问有无听力波动/);
+      assert.doesNotMatch(result.feedback, /本次记录到的听力波动/);
+    }
+    if (c.id === "vhit") {
+      const beforeModel = A.hitModel(c.before),
+        afterModel = A.hitModel(after);
+      for (const time of [40, 80, 100, 120, 150]) {
+        assert.equal(afterModel.smooth(time), beforeModel.smooth(time));
+        assert.equal(afterModel.catchup(time), beforeModel.catchup(time));
+      }
+      assert.notEqual(afterModel.recorded(43), beforeModel.recorded(43));
+    }
+  }
+});
+
+test("named complete assessment scenarios establish their stated mode from another mode", () => {
+  const vemp = A.lessons.find((l) => l.id === "vemp");
+  const flat = vemp.presets.find((p) => p.label === "oVEMP：平视记录");
+  const ocular = classroom.change(
+    vemp,
+    { type: "c", emg: 160, age: "older", gaze: "up" },
+    flat.values,
+  );
+  assert.equal(ocular.type, "o");
+  assert.equal(ocular.gaze, "forward");
+  assert.equal(ocular.age, "younger");
+  assert.equal(ocular.emg, 160);
+  assert.equal(
+    classroom.visible(
+      vemp.controls.find((c) => c.id === "emg"),
+      ocular,
+    ),
+    false,
+  );
+  const hearing = A.lessons.find((l) => l.id === "hearing");
+  const repeat = hearing.presets.find((p) => p.label === "复查时低频改善");
+  const later = classroom.change(
+    hearing,
+    {
+      pattern: "conductive",
+      visit: "first",
+      frequency: "250",
+      context: "positional",
+    },
+    repeat.values,
+  );
+  assert.equal(later.pattern, "fluctuating");
+  assert.equal(later.visit, "repeat");
+  assert.match(hearing.render(later).feedback, /听阈降低 25 dB/);
+  const caloric = A.lessons.find((l) => l.id === "caloric");
+  const weaker = caloric.presets.find((p) => p.label === "左耳反应较小");
+  const result = A.caloricModel(
+    classroom.change(
+      caloric,
+      { rw: 2, rc: 2, lw: 60, lc: 60, stimulus: "lc" },
+      weaker.values,
+    ),
+  );
+  assert.ok(result.left < result.right);
+});
+
+test("vHIT full-gain teaching state hides inactive saccade timing and first directs the student to lower gain", () => {
+  const lesson = A.lessons.find((l) => l.id === "vhit");
+  const saccade = lesson.controls.find((c) => c.id === "saccade");
+  assert.deepEqual(saccade.hiddenWhen, { gain: 1 });
+  const full = lesson.render({ ...defaults(lesson), gain: 1 });
+  assert.match(full.feedback, /先降低增益/);
+  assert.doesNotMatch(full.feedback, /比较扫视发生在头动过程中还是头动之后/);
+  const reduced = lesson.render({
+    ...defaults(lesson),
+    gain: 0.5,
+    saccade: 100,
+  });
+  assert.match(reduced.feedback, /100 ms 开始/);
+  assert.match(reduced.feedback, /隐性扫视/);
+  assert.match(reduced.feedback, /比较扫视发生在头动过程中还是头动之后/);
 });
