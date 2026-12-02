@@ -76,6 +76,14 @@
       "AAN：cVEMP 与 oVEMP 临床应用指南（2017）",
       "https://www.neurology.org/doi/10.1212/WNL.0000000000004690",
     ),
+    vempMuscle: source(
+      "Rosengren：颈肌收缩与 cVEMP 幅度的原始研究（2015）",
+      "https://pubmed.ncbi.nlm.nih.gov/25666729/",
+    ),
+    vempGaze: source(
+      "Kantner 与 Gürkov：上视角度与 oVEMP 幅度（2014）",
+      "https://pubmed.ncbi.nlm.nih.gov/23988989/",
+    ),
     pediatric: source(
       "美国听力学会：儿童前庭功能评估临床共识",
       "https://pmc.ncbi.nlm.nih.gov/articles/PMC12648152/",
@@ -111,6 +119,21 @@
       hours: "约 1 小时",
       days: "约 2 天",
     }[s.duration];
+    const durationSeconds = {
+      seconds: 20,
+      minutes: 1200,
+      hours: 3600,
+      days: 172800,
+    }[s.duration];
+    const episodeWidth = continuous ? 1 : starts ? 0.2 : 0.3;
+    const windowSeconds = durationSeconds / episodeWidth;
+    const timeUnit =
+      s.duration === "seconds"
+        ? "秒"
+        : s.duration === "minutes"
+          ? "分钟"
+          : "小时";
+    const timeDivisor = timeUnit === "秒" ? 1 : timeUnit === "分钟" ? 60 : 3600;
     const next = continuous
       ? "继续问起病时间、行走能力、神经症状及伴随听力变化。"
       : starts
@@ -142,6 +165,11 @@
       signal,
       kind,
       timing,
+      durationSeconds,
+      episodeWidth,
+      windowSeconds,
+      timeUnit,
+      timeDivisor,
       next,
       trigger:
         continuous && starts
@@ -185,13 +213,19 @@
     const head = (t) =>
       t >= 0 && t <= 140 ? 200 * Math.sin((Math.PI * t) / 140) ** 2 : 0;
     const smooth = (t) => gain * head(t);
-    const catchup = (t) =>
-      (1 - gain) *
-      (14000 / (14 * Math.sqrt(2 * Math.PI))) *
-      gaussian(t, latency, 14);
+    // A finite 40 ms pulse: the slider denotes onset, not the peak.
+    // Its integral is exactly the 14-degree head rotation missing from smooth VOR.
+    const saccadeDuration = 40;
+    const catchup = (t) => {
+      const u = (t - latency) / saccadeDuration;
+      return u > 0 && u < 1
+        ? (1 - gain) * (28000 / saccadeDuration) * Math.sin(Math.PI * u) ** 2
+        : 0;
+    };
     const bump = (t) =>
       artifact ? 105 * gaussian(t, 43, 9) - 55 * gaussian(t, 115, 10) : 0;
     const recorded = (t) => smooth(t) + catchup(t) + bump(t);
+    const probe = Number(s.probe ?? 60);
     return {
       head,
       smooth,
@@ -200,25 +234,38 @@
       gain,
       artifact,
       latency,
+      saccadeEnd: latency + saccadeDuration,
+      covert: latency < 140,
+      probe,
+      probeRatio: head(probe) > 1e-6 ? recorded(probe) / head(probe) : null,
       apparent60: recorded(60) / head(60),
     };
   }
   function vempModel(s) {
     const c = s.type === "c",
-      activation = Number(s.activation),
+      emg = Number(s.emg ?? 100),
       older = s.age === "older";
-    const scale = (activation / 100) * (older ? 0.55 : 1);
-    const trace = (t) =>
-      scale *
-      (c
+    const gaze = s.gaze || "up";
+    const ageScale = older ? 0.55 : 1;
+    const scale = (c ? emg : gaze === "up" ? 10 : 3.5) * ageScale;
+    const shape = (t) =>
+      c
         ? gaussian(t, 13, 2.2) - 0.8 * gaussian(t, 23, 3)
-        : -gaussian(t, 10, 1.8) + 0.8 * gaussian(t, 15, 2.2));
+        : -gaussian(t, 10, 1.8) + 0.8 * gaussian(t, 15, 2.2);
+    const trace = (t) => scale * shape(t);
+    const normalized = (t) => (c && emg > 0 ? trace(t) / emg : null);
+    const samples = Array.from({ length: 401 }, (_, i) => trace(i / 10));
+    const peakToPeak = Math.max(...samples) - Math.min(...samples);
     return {
       c,
-      activation,
+      emg,
       older,
       scale,
       trace,
+      normalized,
+      gaze,
+      peakToPeak,
+      normalizedPP: c && emg > 0 ? peakToPeak / emg : null,
       organ: c ? "球囊为主" : "椭圆囊为主",
       nerve: c ? "前庭下神经为主" : "前庭上神经为主",
       record: c ? "同侧胸锁乳突肌" : "对侧眼外肌区域",
@@ -270,6 +317,8 @@
       freq,
       repeat,
       lowChange: s.pattern === "fluctuating" && repeat ? 25 : 0,
+      firstAir:
+        s.pattern === "fluctuating" ? [45, 40, 30, 20, 15, 20] : air.slice(),
     };
   }
   const lessons = [
@@ -324,13 +373,44 @@
           txt(50, 40, "症状强度（示意）", C.muted, 18) +
           line(70, 315, 845, 315, C.ink) +
           line(70, 85, 70, 315, C.ink) +
-          txt(70, 355, "观察开始", C.muted, 18) +
-          txt(845, 355, "观察结束", C.muted, 18, "end");
+          txt(845, 370, "时间（" + m.timeUnit + "）", C.muted, 18, "end");
+        for (const t of [0, 0.25, 0.5, 0.75, 1]) {
+          const x = 70 + t * 775;
+          b +=
+            line(x, 315, x, 323, C.ink) +
+            txt(
+              x,
+              348,
+              fmt((t * m.windowSeconds) / m.timeDivisor, 1),
+              C.muted,
+              18,
+              "middle",
+            );
+        }
         const values = Array.from({ length: 121 }, (_, i) => {
           const t = i / 120;
           return [70 + t * 775, 315 - m.signal(t) * 220];
         });
         b += path(values, C.purple, 4);
+        const episodeStart = m.continuous
+          ? 0
+          : s.trigger === "starts"
+            ? 0.25
+            : 0.15;
+        const bx = 70 + episodeStart * 775,
+          ex = bx + m.episodeWidth * 775;
+        b +=
+          line(bx, 58, ex, 58, C.purple, 2) +
+          line(bx, 51, bx, 65, C.purple) +
+          line(ex, 51, ex, 65, C.purple) +
+          txt(
+            (bx + ex) / 2,
+            35,
+            (m.continuous ? "已持续 " : "一次发作 ") + m.timing,
+            C.purple,
+            20,
+            "middle",
+          );
         if (m.actions.length) {
           for (const t of m.actions) {
             let x = 70 + t * 775;
@@ -346,12 +426,9 @@
           svg: svg("症状时间线与动作位置", b),
           feedback:
             m.trigger + " 这段病史应先按“" + m.kind + "”组织。" + m.next,
-          metrics: [
-            { label: "时间特点", value: m.kind },
-            { label: "持续时间", value: m.timing },
-          ],
+          metrics: [{ label: "时间特点", value: m.kind }],
           explanation:
-            "横轴是病史顺序，曲线高度只用于比较症状是否存在。持续性眩晕中的头动加重，与无症状状态下的动作触发，是两条不同线索。",
+            "括线标出一次发作或已持续的时段；横轴按所选时长换算，曲线高度示意症状强弱，两次发作间隔为示意。",
         };
       },
       takeaway:
@@ -366,12 +443,22 @@
       lead: "先降低平滑眼动增益，再移动补偿扫视的时间。最后加入护目镜滑移，观察记录波形如何偏离真正的眼动。",
       controls: [
         range("gain", "平滑前庭眼反射增益", 1, 0.3, 1, 0.05),
-        range("saccade", "补偿扫视出现时间", 175, 80, 210, 5, "ms"),
+        {
+          ...range("saccade", "补偿扫视开始时间", 175, 80, 210, 5, "ms"),
+          hiddenWhen: { gain: 1 },
+        },
         select("artifact", "记录条件", "clean", [
           ["clean", "清洁记录"],
           ["slip", "加入护目镜滑移伪差"],
         ]),
+        range("probe", "波形读数游标", 60, 0, 250, 5, "ms"),
       ],
+      animation: {
+        control: "probe",
+        duration: 10000,
+        loop: false,
+        label: "逐步读波形",
+      },
       presets: [
         {
           label: "头眼速度匹配",
@@ -383,15 +470,29 @@
         },
         {
           label: "同样眼动，加上滑移",
-          values: { gain: 0.5, artifact: "slip", saccade: 175 },
+          values: { artifact: "slip" },
         },
       ],
       render(s) {
         const m = hitModel(s),
-          x = (t) => 80 + (t / 250) * 740,
-          y = (v) => 345 - (v / 400) * 240;
-        let b = txt(60, 38, "速度（°/s）· 眼速翻转符号后叠加", C.muted, 18);
-        [0, 100, 200, 300, 400].forEach(
+          x = (t) => 80 + (t / 260) * 740,
+          y = (v) => 330 - (v / 700) * 245;
+        let b =
+          txt(60, 32, "模拟速度（°/s）· 眼速翻转符号后叠加", C.muted, 18) +
+          rect(x(0), 50, x(140) - x(0), 25, "#e4f2f6", "none", 0) +
+          txt((x(0) + x(140)) / 2, 70, "头动 0–140 ms", C.teal, 18, "middle") +
+          line(x(140), 80, x(140), 365, C.teal, 2, "5 5");
+        if (m.gain < 1)
+          b += rect(
+            x(m.latency),
+            82,
+            x(m.saccadeEnd) - x(m.latency),
+            13,
+            "#e9e5fb",
+            "none",
+            0,
+          );
+        [-100, 0, 200, 400, 600].forEach(
           (v) =>
             (b +=
               line(80, y(v), 820, y(v)) +
@@ -400,45 +501,58 @@
         [0, 50, 100, 150, 200, 250].forEach(
           (t) =>
             (b +=
-              line(x(t), 100, x(t), 345, C.grid, 1) +
-              txt(x(t), 375, t, C.muted, 18, "middle")),
+              line(x(t), 110, x(t), 365, C.grid, 1) +
+              txt(x(t), 390, t, C.muted, 18, "middle")),
         );
         const series = (f) =>
-          Array.from({ length: 251 }, (_, t) => [x(t), y(f(t))]);
+          Array.from({ length: 261 }, (_, t) => [x(t), y(f(t))]);
         b +=
           path(series(m.head), C.ink, 4) +
           path(series(m.smooth), C.teal, 4, "8 5") +
           path(series(m.recorded), C.orange, 3);
         if (m.gain < 1)
           b +=
-            line(x(m.latency), 95, x(m.latency), 345, C.purple, 2, "4 5") +
+            line(x(m.latency), 96, x(m.latency), 365, C.purple, 2, "4 5") +
             txt(
               x(m.latency),
-              80,
-              m.latency < 140 ? "隐性扫视" : "显性扫视",
+              105,
+              m.covert ? "隐性扫视开始" : "显性扫视开始",
               C.purple,
-              20,
-              "middle",
+              18,
+              "start",
             );
         b +=
-          txt(80, 421, "黑：头速", C.ink, 20) +
-          txt(255, 421, "青虚线：平滑眼速", C.teal, 20) +
-          txt(550, 421, "橙：记录眼速", C.orange, 20) +
-          txt(820, 400, "时间（ms）", C.muted, 18, "end");
+          line(x(m.probe), 100, x(m.probe), 365, C.red, 2, "3 4") +
+          circle(x(m.probe), y(m.head(m.probe)), 5, "white", C.ink) +
+          circle(x(m.probe), y(m.recorded(m.probe)), 5, "white", C.orange);
+        b +=
+          txt(80, 440, "黑：头速", C.ink, 20) +
+          txt(255, 440, "青虚线：平滑眼速", C.teal, 20) +
+          txt(550, 440, "橙：记录眼速", C.orange, 20) +
+          txt(820, 415, "时间（ms）", C.muted, 18, "end");
         const text =
           m.gain === 1
-            ? "平滑眼速与头速相配，无需额外补偿扫视。"
-            : `平滑眼速只有头速的 ${fmt(m.gain * 100, 0)}%，${m.latency} ms 出现补偿扫视，帮助视线重新接近目标。`;
+            ? "平滑眼速与头速相配，已补足转头角度。先降低增益，再观察缺失角度与补偿扫视。"
+            : `平滑眼速只有头速的 ${fmt(m.gain * 100, 0)}%。扫视从 ${m.latency} ms 开始，${m.covert ? "开始时头仍在转动，属于隐性扫视" : "开始时头动已结束，属于显性扫视"}。`;
         return {
           svg: svg("vHIT模拟头眼速度及补偿扫视", b),
           feedback:
             text +
             (m.artifact
               ? " 护目镜滑移加入了额外隆起和凹陷；记录曲线的改变不等于眼反射本身改变。"
-              : " 比较扫视发生在头动过程中还是头动之后。"),
+              : m.gain < 1
+                ? " 比较扫视发生在头动过程中还是头动之后。"
+                : "") +
+            ` 游标 ${m.probe} ms：头速 ${fmt(m.head(m.probe))}°/s，记录眼速 ${fmt(m.recorded(m.probe))}°/s。`,
           metrics: [
             { label: "模型平滑增益", value: fmt(m.gain, 2) },
-            { label: "60 ms 瞬时记录比值", value: fmt(m.apparent60, 2) },
+            {
+              label: `${m.probe} ms 瞬时记录比值`,
+              value:
+                m.probeRatio === null
+                  ? "头速为零，不求比值"
+                  : fmt(m.probeRatio, 2),
+            },
           ],
           explanation:
             "模拟的是水平头脉冲。两条曲线为便于比较已对眼速取反；真实眼动方向与转头相反。增益算法、扫视、重复试次和记录质量需一起看。",
@@ -459,10 +573,17 @@
         range("rc", "右冷 RC", 20, 0, 60, 1, "°/s"),
         range("lw", "左温 LW", 20, 0, 60, 1, "°/s"),
         range("lc", "左冷 LC", 20, 0, 60, 1, "°/s"),
+        select("stimulus", "追踪一次刺激的去向", "rw", [
+          ["rw", "右耳温刺激 RW"],
+          ["rc", "右耳冷刺激 RC"],
+          ["lw", "左耳温刺激 LW"],
+          ["lc", "左耳冷刺激 LC"],
+        ]),
       ],
       presets: [
         { label: "四次反应相同", values: { rw: 20, rc: 20, lw: 20, lc: 20 } },
-        { label: "只降低左耳反应", values: { rw: 30, rc: 30, lw: 10, lc: 10 } },
+        { label: "四次均小，仍然对称", values: { rw: 2, rc: 2, lw: 2, lc: 2 } },
+        { label: "左耳反应较小", values: { rw: 30, rc: 30, lw: 10, lc: 10 } },
         {
           label: "左右耳总和相同，方向不同",
           values: { rw: 30, rc: 10, lw: 10, lc: 30 },
@@ -521,7 +642,13 @@
             rect(80 + i * 205, 76, 20, 20, color, "none", 4) +
             txt(108 + i * 205, 94, name + " = " + value, color, 18);
         });
-        bars.forEach((q) => {
+        const keys = [
+          ["rw", "rc"],
+          ["lw", "lc"],
+          ["rw", "lc"],
+          ["lw", "rc"],
+        ];
+        bars.forEach((q, i) => {
           const scale = 1.5,
             h = q.a * scale,
             h2 = q.b * scale;
@@ -531,18 +658,21 @@
             txt(q.x + 45, 350, q.top, C.ink, 20, "middle") +
             txt(q.x + 45, 380, q.bottom, C.muted, 18, "middle") +
             txt(q.x + 45, 315 - h - h2, fmt(q.a + q.b, 0), C.ink, 22, "middle");
+          if (keys[i][0] === s.stimulus)
+            b += rect(q.x - 4, 330 - h - 3, 98, h + 6, "none", C.ink, 2);
+          if (keys[i][1] === s.stimulus)
+            b += rect(q.x - 4, 330 - h - h2 - 3, 98, h2 + 6, "none", C.ink, 2);
         });
+        const chosen = {
+          rw: "右温 RW → 右向快相：归入右耳，也归入右向",
+          rc: "右冷 RC → 左向快相：归入右耳，也归入左向",
+          lw: "左温 LW → 左向快相：归入左耳，也归入左向",
+          lc: "左冷 LC → 右向快相：归入左耳，也归入右向",
+        }[s.stimulus || "rw"];
         b +=
           line(50, 330, 410, 330, C.ink) +
           line(495, 330, 855, 330, C.ink) +
-          txt(
-            450,
-            425,
-            "每个色块只换分组，不改变原始数值",
-            C.muted,
-            20,
-            "middle",
-          );
+          txt(450, 425, chosen, C.muted, 20, "middle");
         const uw =
           m.uw === null
             ? "无总反应"
@@ -557,7 +687,7 @@
               : `${m.dp > 0 ? "右向" : "左向"}反应较强，差值占总反应 ${fmt(Math.abs(m.dp))}%`;
         return {
           svg: svg("冷热反应按刺激耳及眼震方向分别分组", b),
-          feedback: `按耳比较：${uw}。按方向比较：${dp}。`,
+          feedback: `按耳比较：${uw}。按方向比较：${dp}。四次反应总和为 ${m.total}°/s；按比例同时缩小四项，两个百分比保持不变。`,
           metrics: [
             {
               label: "左右差（右减左）",
@@ -567,9 +697,10 @@
               label: "方向差（右向减左向）",
               value: m.dp === null ? "未定义" : fmt(m.dp) + "%",
             },
+            { label: "四次反应总和", value: m.total + "°/s" },
           ],
           explanation:
-            "输入均为峰值慢相速度的非负大小。左右差＝[(RW+RC)−(LW+LC)]/总和；方向差＝[(RW+LC)−(LW+RC)]/总和。正的左右差表示左耳反应较小；正的方向差表示右向更强。判读还要核对自发眼震、耳部传热条件与本实验室参考范围。",
+            "常规仰卧、头抬约30°的冷热检查中，温刺激的快相指向同侧，冷刺激指向对侧。输入为慢相速度的非负大小。左右差＝[(RW+RC)−(LW+LC)]/总和×100%；方向差＝[(RW+LC)−(LW+RC)]/总和×100%。正的左右差表示左耳反应较小；正的方向差表示右向更强。对称还需结合绝对反应量、自发眼震、传热条件和本实验室参考范围。",
         };
       },
       takeaway:
@@ -581,21 +712,23 @@
       chapter: "assessment",
       title: "VEMP：通路与记录条件",
       question: "波形变小，一定是耳石器功能变差了吗？",
-      lead: "保持反射通路不变，先降低记录条件的完成度。再切换 cVEMP 与 oVEMP，看刺激侧、记录侧和波形极性怎样改变。",
+      lead: "先改变颈肌收缩，比较 cVEMP 原始幅度与肌电校正幅度；再切到 oVEMP，只改变眼位，观察记录条件怎样影响波形。",
       controls: [
         select("type", "选择反射", "c", [
           ["c", "cVEMP：颈肌反射"],
           ["o", "oVEMP：眼肌反射"],
         ]),
-        range(
-          "activation",
-          "记录条件完成度（肌肉激活 / 维持上视）",
-          100,
-          0,
-          100,
-          10,
-          "%",
-        ),
+        {
+          ...range("emg", "刺激前颈肌平均整流肌电", 100, 0, 200, 20, "μV"),
+          visibleWhen: { type: "c" },
+        },
+        {
+          ...select("gaze", "记录时的眼位", "up", [
+            ["up", "保持上视"],
+            ["forward", "改为平视"],
+          ]),
+          visibleWhen: { type: "o" },
+        },
         select("age", "年龄情境", "younger", [
           ["younger", "较年轻成人"],
           ["older", "老年成人情境"],
@@ -603,16 +736,20 @@
       ],
       presets: [
         {
-          label: "同一路径，记录条件充分",
-          values: { type: "c", activation: 100, age: "younger" },
+          label: "颈肌收缩：100 μV",
+          values: { type: "c", emg: 100, age: "younger" },
         },
         {
-          label: "放松颈肌，波形变小",
-          values: { type: "c", activation: 20, age: "younger" },
+          label: "放松颈肌：20 μV",
+          values: { type: "c", emg: 20, age: "younger" },
         },
         {
           label: "换看对侧眼肌反射",
-          values: { type: "o", activation: 100, age: "younger" },
+          values: { type: "o", gaze: "up", age: "younger" },
+        },
+        {
+          label: "oVEMP：平视记录",
+          values: { type: "o", gaze: "forward", age: "younger" },
         },
       ],
       render(s) {
@@ -628,43 +765,117 @@
             txt(x + 87.5, 75, t, i === 3 ? C.purple : C.teal, 20, "middle");
           if (i < 3) b += line(x + 175, 68, x + 220, 68, C.muted, 2);
         });
-        const x = (t) => 85 + (t / 40) * 730,
-          y = (v) => 260 - v * 95;
-        [-1, 0, 1].forEach(
-          (v) =>
-            (b +=
-              line(85, y(v), 815, y(v)) +
-              txt(67, y(v) + 6, fmt(v), C.muted, 18, "end")),
-        );
-        [0, 10, 20, 30, 40].forEach(
-          (t) => (b += txt(x(t), 390, t, C.muted, 18, "middle")),
-        );
-        b +=
-          path(
-            Array.from({ length: 201 }, (_, i) => [
-              x(i / 5),
-              y(m.trace(i / 5)),
-            ]),
+        function drawWave(left, width, trace, limit, title, color) {
+          const x = (t) => left + (t / 40) * width,
+            y = (v) => 265 - (v / limit) * 90;
+          let out = txt(left + width / 2, 138, title, color, 20, "middle");
+          for (const v of [-limit, 0, limit])
+            out +=
+              line(left, y(v), left + width, y(v)) +
+              txt(left - 9, y(v) + 6, fmt(v), C.muted, 18, "end");
+          for (const t of [0, 10, 20, 30, 40])
+            out += txt(x(t), 400, t, C.muted, 18, "middle");
+          out +=
+            line(x(0), 160, x(0), 360, C.orange, 2, "4 4") +
+            txt(left, 425, "0 = 刺激开始", C.orange, 18);
+          if (trace) {
+            out += path(
+              Array.from({ length: 201 }, (_, i) => [
+                x(i / 5),
+                y(trace(i / 5)),
+              ]),
+              color,
+              3,
+            );
+            for (const [t, name] of m.c
+              ? [
+                  [13, "p13"],
+                  [23, "n23"],
+                ]
+              : [
+                  [10, "n10"],
+                  [15, "p15"],
+                ]) {
+              const py = y(trace(t));
+              out +=
+                circle(x(t), py, 4, "white", color) +
+                txt(
+                  x(t),
+                  py + (trace(t) > 0 ? -12 : 24),
+                  name,
+                  color,
+                  18,
+                  "middle",
+                );
+            }
+          } else
+            out +=
+              txt(left + width / 2, 262, "无背景肌电", C.muted, 20, "middle") +
+              txt(
+                left + width / 2,
+                292,
+                "不计算校正幅度",
+                C.muted,
+                20,
+                "middle",
+              );
+          return out;
+        }
+        if (m.c) {
+          b +=
+            drawWave(65, 335, m.trace, 200, "原始波形（μV）", C.purple) +
+            drawWave(
+              515,
+              335,
+              m.emg > 0 ? m.normalized : null,
+              1,
+              "波形 ÷ 背景肌电（无量纲）",
+              C.teal,
+            );
+        } else {
+          b += drawWave(
+            95,
+            720,
+            m.trace,
+            10,
+            (m.gaze === "up" ? "保持上视" : "改为平视") + " · 原始波形（μV）",
             C.purple,
-            4,
-          ) +
-          txt(65, 138, "幅度（示意单位）", C.muted, 18) +
-          txt(815, 417, "潜伏期（ms）", C.muted, 18, "end") +
-          txt(85, 430, m.peaks + "：典型波峰命名", C.purple, 20);
+          );
+        }
+        b += txt(835, 448, "刺激后时间（ms）· 模拟波形", C.muted, 18, "end");
+        const condition = m.c
+          ? m.emg === 0
+            ? "颈肌未激活，模型中未记录到反应，也无法用零肌电作除数。先建立可测的背景收缩。"
+            : `背景肌电 ${m.emg} μV；原始峰峰幅度 ${fmt(m.peakToPeak)} μV，除以背景肌电后为 ${fmt(m.normalizedPP, 2)}。改变肌肉收缩时，右图保留了同一通路的相对反应。`
+          : `${m.gaze === "up" ? "保持上视" : "平视时波形较小"}：眼位改变了眼外肌记录条件；颈肌收缩不参与本页 oVEMP 模型。`;
         return {
           svg: svg("VEMP通路及随记录条件改变的模拟波形", b),
-          feedback: `${m.c ? "cVEMP 主要记录同侧胸锁乳突肌反应" : "oVEMP 主要记录对侧眼外肌区域反应"}。当前记录条件为 ${m.activation}%，波形${m.activation === 0 ? "未呈现" : m.activation < 50 ? "明显变小" : "较清楚"}；此时反射通路设定没有改变。${m.older ? "年龄情境也让幅度减小，需使用年龄匹配的参考资料。" : ""}`,
+          feedback:
+            condition +
+            (m.older
+              ? " 老年情境示意幅度衰减；实际比较需用年龄匹配的参考资料。"
+              : ""),
           metrics: [
-            { label: "主要感受器", value: m.organ },
-            { label: "记录位置", value: m.record },
+            { label: "原始峰峰幅度（模拟）", value: fmt(m.peakToPeak) + " μV" },
+            ...(m.c
+              ? [
+                  {
+                    label: "校正峰峰幅度（无量纲）",
+                    value:
+                      m.normalizedPP === null
+                        ? "未定义（背景肌电为0）"
+                        : fmt(m.normalizedPP, 2),
+                  },
+                ]
+              : []),
           ],
           explanation:
-            "cVEMP 的背景颈肌收缩影响原始幅度；oVEMP 受上视、眼位与记录条件影响。本图用同一个完成度参数概括这些因素，幅度系数是教学设定。刺激方式、年龄和实验室参考范围也参与判读。",
+            "cVEMP 校正用原始峰峰幅度除以刺激前平均整流肌电；极弱收缩时真实波形可不完整，单纯除法不能恢复缺失信息。本图用理想比例关系说明校正。oVEMP 的平视和上视分别呈现；幅度及年龄系数为教学设定。固定声刺激下比较，实际还需一致的刺激、记录方法和实验室参考范围。",
         };
       },
       takeaway:
         "VEMP 是反射通路的诱发肌电记录。先判断记录条件和重复性，再联系感受器、神经通路与临床问题。",
-      sources: [S.vemp, S.pediatric],
+      sources: [S.vempMuscle, S.vempGaze, S.vemp, S.pediatric],
     },
     {
       id: "posture",
@@ -694,11 +905,11 @@
         },
         {
           label: "只闭眼",
-          values: { eyes: "closed", surface: "firm", profile: "balanced" },
+          values: { eyes: "closed" },
         },
         {
           label: "闭眼，再换泡沫",
-          values: { eyes: "closed", surface: "foam", profile: "balanced" },
+          values: { eyes: "closed", surface: "foam" },
         },
       ],
       render(s) {
@@ -725,33 +936,58 @@
               "end",
             );
         });
-        b +=
-          line(490, 245, 830, 245) +
-          line(660, 85, 660, 390) +
-          circle(660, 245, 100, "none", C.grid);
-        const pts = Array.from({ length: 241 }, (_, i) => {
-          let t = (i / 240) * 16;
-          return [
-            660 + m.sway * (Math.sin(t * 1.3) + 0.25 * Math.sin(t * 4.3)),
-            245 + m.sway * (Math.cos(t * 0.9) + 0.2 * Math.cos(t * 3.1)),
-          ];
+        const conditions = [
+          ["open", "firm", "睁眼 · 硬地面"],
+          ["closed", "firm", "闭眼 · 硬地面"],
+          ["open", "foam", "睁眼 · 泡沫面"],
+          ["closed", "foam", "闭眼 · 泡沫面"],
+        ];
+        conditions.forEach(([eyes, surface, label], index) => {
+          const q = postureModel({ eyes, surface, profile: s.profile });
+          const active = eyes === s.eyes && surface === s.surface;
+          const cx = index % 2 ? 765 : 560,
+            cy = index < 2 ? 160 : 330;
+          b +=
+            rect(
+              cx - 87,
+              cy - 70,
+              174,
+              140,
+              active ? "#f0ecff" : "white",
+              active ? C.purple : C.grid,
+              8,
+            ) +
+            line(cx - 65, cy, cx + 65, cy) +
+            line(cx, cy - 57, cx, cy + 57);
+          const pts = Array.from({ length: 241 }, (_, i) => {
+            const t = (i / 240) * 16;
+            return [
+              cx +
+                0.65 * q.sway * (Math.sin(t * 1.3) + 0.25 * Math.sin(t * 4.3)),
+              cy +
+                0.65 * q.sway * (Math.cos(t * 0.9) + 0.2 * Math.cos(t * 3.1)),
+            ];
+          });
+          b +=
+            path(pts, active ? C.purple : C.muted, active ? 2.5 : 1.5) +
+            txt(cx, cy + 93, label, active ? C.purple : C.muted, 18, "middle");
         });
         b +=
-          path(pts, C.purple, 2) +
-          circle(pts.at(-1)[0], pts.at(-1)[1], 5, C.orange, C.orange) +
           txt(
-            660,
-            418,
-            (m.closed ? "闭眼" : "睁眼") +
-              " · " +
-              (m.foam ? "泡沫面" : "硬地面"),
+            225,
+            395,
+            s.profile === "visual"
+              ? "当前情境：更依赖视觉"
+              : s.profile === "vestibular"
+                ? "当前情境：前庭线索较弱"
+                : "当前情境：三类线索可用",
             C.teal,
-            22,
+            20,
             "middle",
-          );
+          ) + txt(225, 430, "右侧四图使用相同绘图比例", C.muted, 18, "middle");
         return {
           svg: svg("感觉条件改变与模拟身体摆动", b),
-          feedback: `${m.closed ? "闭眼移除了视觉线索" : "睁眼保留视觉线索"}；${m.foam ? "泡沫让足底与支撑面相关信息更不可靠" : "稳定地面提供较可靠的足底与本体线索"}。${m.closed && m.foam ? "两者同时受限时，对前庭信息的依赖增加。" : "下一步只改变一种条件，比较摆动怎样变化。"}${s.profile === "vestibular" ? "当前前庭线索较弱，身体更难维持稳定。" : ""}`,
+          feedback: `${m.closed ? "闭眼移除了视觉线索" : "睁眼保留视觉线索"}；${m.foam ? "泡沫让足底与支撑面相关信息更不可靠" : "稳定地面提供较可靠的足底与本体线索"}。${m.closed && m.foam ? "两者同时受限时，对前庭信息的依赖增加。" : "右侧同时保留四条件，紫框标出当前选择。"}${s.profile === "vestibular" ? "比较四图，当前前庭线索较弱时，闭眼加泡沫的影响最明显。" : s.profile === "visual" ? "更依赖视觉时，比较同一行的睁眼与闭眼，观察失去视觉后的额外变化。" : ""}`,
           metrics: [
             { label: "视觉", value: m.closed ? "不可用" : "可用" },
             { label: "支撑面线索", value: m.foam ? "可靠性下降" : "较可靠" },
@@ -780,6 +1016,14 @@
           ["first", "第一次测量"],
           ["repeat", "复查"],
         ]),
+        select("frequency", "读取哪个频率", "250", [
+          ["250", "250 Hz"],
+          ["500", "500 Hz"],
+          ["1000", "1000 Hz"],
+          ["2000", "2000 Hz"],
+          ["4000", "4000 Hz"],
+          ["8000", "8000 Hz"],
+        ]),
         select("context", "眩晕病史片段", "unknown", [
           ["unknown", "尚未询问清楚"],
           ["episodic", "反复自发发作，约 1 小时"],
@@ -806,8 +1050,6 @@
         {
           label: "加入一小时自发发作",
           values: {
-            pattern: "fluctuating",
-            visit: "repeat",
             context: "episodic",
           },
         },
@@ -816,9 +1058,12 @@
         const m = hearingModel(s),
           x = (i) => 110 + i * 135,
           y = (v) => 90 + (v / 80) * 260;
+        const probe = m.freq.indexOf(Number(s.frequency || 250));
+        const improvement = m.firstAir[probe] - m.air[probe];
         let b =
           txt(75, 35, "模拟纯音听力图", C.ink, 24) +
-          txt(75, 65, "听阈（dB HL）· 越往下，听阈越高", C.muted, 18);
+          txt(75, 65, "听阈（dB HL）· 越往下，听阈越高", C.muted, 18) +
+          rect(x(probe) - 20, 90, 40, 260, "#f3f0fc", "none", 0);
         [0, 20, 40, 60, 80].forEach(
           (v) =>
             (b +=
@@ -831,6 +1076,14 @@
               line(x(i), 90, x(i), 350, C.grid, 1) +
               txt(x(i), 381, f, C.muted, 18, "middle")),
         );
+        if (m.repeat)
+          b +=
+            path(
+              m.firstAir.map((v, i) => [x(i), y(v)]),
+              "#7d8c95",
+              3,
+              "7 6",
+            ) + txt(450, 35, "灰虚线：第一次右气导", C.muted, 20);
         b +=
           path(
             m.air.map((v, i) => [x(i), y(v)]),
@@ -849,6 +1102,31 @@
             2,
           );
         m.air.forEach((v, i) => (b += circle(x(i), y(v), 7, "white", C.red)));
+        b += circle(x(probe), y(m.air[probe]), 12, "none", C.purple);
+        if (m.repeat && improvement !== 0)
+          b +=
+            line(
+              x(probe) + 22,
+              y(m.firstAir[probe]),
+              x(probe) + 22,
+              y(m.air[probe]),
+              C.purple,
+              3,
+            ) +
+            line(
+              x(probe) + 16,
+              y(m.firstAir[probe]),
+              x(probe) + 28,
+              y(m.firstAir[probe]),
+              C.purple,
+            ) +
+            line(
+              x(probe) + 16,
+              y(m.air[probe]),
+              x(probe) + 28,
+              y(m.air[probe]),
+              C.purple,
+            );
         m.bone.forEach(
           (v, i) =>
             (b += txt(x(i) - 13, y(v) + 6, "[", C.orange, 22, "middle")),
@@ -882,10 +1160,28 @@
               : "数十秒位置诱发的时间特点需要位置试验线索；听力图本身不能解释全部眩晕。";
         return {
           svg: svg("模拟气骨导听力图与复查变化", b),
-          feedback: description + " " + context,
+          feedback:
+            description +
+            (m.repeat
+              ? ` ${m.freq[probe]} Hz 的右气导由 ${m.firstAir[probe]} 变为 ${m.air[probe]} dB HL，${improvement ? "听阈降低 " + improvement + " dB" : "两次相同"}。`
+              : ` 当前读取 ${m.freq[probe]} Hz：右气导 ${m.air[probe]} dB HL。`) +
+            " " +
+            context,
           metrics: [
-            { label: "右耳 250 Hz 气导", value: m.air[0] + " dB HL" },
-            { label: "当前时点", value: m.repeat ? "复查" : "第一次测量" },
+            {
+              label: `右耳 ${m.freq[probe]} Hz 气导`,
+              value: m.air[probe] + " dB HL",
+            },
+            {
+              label: m.repeat ? "与第一次相比" : "当前频率的气骨导间距",
+              value: m.repeat
+                ? improvement
+                  ? "听阈降低 " + improvement + " dB"
+                  : "没有变化"
+                : probe < 5
+                  ? m.air[probe] - m.bone[probe] + " dB"
+                  : "未测骨导",
+            },
           ],
           explanation:
             "本图右骨导为掩蔽后获得的耳别阈值，用 [ 表示，画至 4000 Hz；8000 Hz 仅显示气导。图形态、侧别及随时间变化要与眩晕和耳部病史相互印证。所有数值为原创教学病例。",

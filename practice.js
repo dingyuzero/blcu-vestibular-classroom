@@ -180,13 +180,23 @@
       question: "新出现的一条信息，怎样改变下一步行动？",
       lead: "先读病史并预测；逐层揭示查体和补充资料，再选择下一步并说明理由。六个病例均为虚构教学情境。",
       controls: [
-        select(
-          "case",
-          "病例",
-          "position",
-          Object.entries(caseData).map(([id, c]) => [id, c.title]),
-        ),
-        range("stage", "揭示信息的阶段", 0, 0, 2, 1),
+        {
+          ...select(
+            "case",
+            "病例",
+            "position",
+            Object.entries(caseData).map(([id, c]) => [id, c.title]),
+          ),
+          resets: { stage: 0, action: "pending" },
+        },
+        {
+          ...range("stage", "揭示信息的阶段", 0, 0, 2, 1),
+          ticks: [
+            { value: 0, label: "病史" },
+            { value: 1, label: "查体" },
+            { value: 2, label: "完整资料" },
+          ],
+        },
         select("action", "你选择的下一步", "pending", actions),
       ],
       presets: [
@@ -247,12 +257,9 @@
             : m.revealed < 2
               ? "目前只根据已揭示信息提出下一步。增加一层资料，观察自己的解释是否需要调整。"
               : m.chosen === "pending"
-                ? c.why
+                ? "三层资料已经展开。请先选择下一步，并指出支持选择的关键线索；选择后再比较理由。"
                 : `${m.match ? "这个选择抓住了当前重点。" : "这一步与当前重点的关系需要重新检查。"}${c.why}`,
-          metrics: [
-            { label: "已揭示资料", value: m.revealed + 1 + " / 3 层" },
-            { label: "病例性质", value: "虚构教学病例" },
-          ],
+          metrics: [{ label: "已揭示资料", value: m.revealed + 1 + " / 3 层" }],
         };
       },
       takeaway:
@@ -281,7 +288,10 @@
       ],
       presets: [
         { label: "快转头与vHIT", values: { question: "fast", test: "vhit" } },
-        { label: "同样的耳，换成冷热", values: { test: "caloric" } },
+        {
+          label: "快速转头，改看冷热",
+          values: { question: "fast", test: "caloric" },
+        },
         {
           label: "球囊通路与cVEMP",
           values: { question: "saccule", test: "cvemp" },
@@ -305,7 +315,6 @@
           svg: svg("前庭检查覆盖关系", body),
           feedback: `当前想了解“${q.label}”。${chosen.label}主要提供“${chosen.stimulus}”的证据，记录的是${chosen.signal}。${q.best === s.test ? "所选检查与问题相衔接。" : "本题更直接的检查是" + tests[q.best].label + "；保留现有结果，但不要把它替代为另一通路的结果。"}`,
           metrics: [
-            { label: "所选检查", value: chosen.label },
             {
               label: "直接对应当前问题",
               value: q.best === s.test ? "是" : "需要另一类证据",
@@ -398,13 +407,7 @@
                 : understood
                   ? "复述中已经出现了具体场景、共同目标和记录变化，可以继续核对下一步安排。"
                   : "复述帮助发现解释中的空白。减少术语，把机制连接到具体活动，再次确认理解。",
-          metrics: [
-            {
-              label: "确认方式",
-              value: s.check === "teachback" ? "用自己的话复述" : "是 / 否回答",
-            },
-            { label: "沟通目标", value: "共同理解与共同决策" },
-          ],
+          metrics: [],
         };
       },
       takeaway:
@@ -427,6 +430,12 @@
         range("coupling", "躯干跟随头部的比例", 0.8, 0, 1, 0.1),
         range("phase", "观察周期中的位置", 90, 0, 360, 5, "°"),
       ],
+      animation: {
+        control: "phase",
+        duration: 8000,
+        loop: true,
+        label: "循环播放",
+      },
       presets: [
         {
           label: "头与躯干几乎一起转",
@@ -472,9 +481,10 @@
             2,
             "6 5",
           ) +
-          t(70, 440, "紫：头角度", C.purple, 21) +
-          t(290, 440, "青：躯干角度", C.teal, 21) +
-          t(540, 440, "橙：头相对躯干", C.orange, 21);
+          t(450, 420, "周期位置（°）", C.muted, 18, "middle") +
+          t(70, 450, "紫：头角度", C.purple, 21) +
+          t(290, 450, "青：躯干角度", C.teal, 21) +
+          t(540, 450, "橙：头相对躯干", C.orange, 21);
         return {
           svg: svg("头躯干相对角度记录", body),
           feedback: `当前头在空间内转 ${m.head.toFixed(1)}°，躯干转 ${m.trunk.toFixed(1)}°，相对角度为两者之差 ${m.relative.toFixed(1)}°。跟随比例降低时，相同的头部动作包含更多头相对躯干的运动。改变任务幅度后，必须先统一比较条件。`,
@@ -483,8 +493,7 @@
             { label: "躯干角度", value: m.trunk.toFixed(1) + "°" },
             { label: "相对角度", value: m.relative.toFixed(1) + "°" },
           ],
-          explanation:
-            "采用同相正弦角度模拟两只惯性传感器的记录。真实研究需处理校准、噪声、坐标系与任务差异；本图不进行疾病分类。",
+          explanation: "头与躯干采用同相正弦运动；橙线 = 头角度 − 躯干角度。",
         };
       },
       takeaway:

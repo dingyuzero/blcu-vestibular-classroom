@@ -919,12 +919,14 @@ dialog::backdrop {
 @media (max-width: 760px) {
   .sidebar {
     transform: translateX(-100%);
+    visibility: hidden;
     width: 280px;
     box-shadow: 10px 0 40px #163b4b33;
     transition: transform 0.2s;
   }
   .sidebar.open {
     transform: translateX(0);
+    visibility: visible;
   }
   .workspace {
     margin-left: 0;
@@ -1110,9 +1112,272 @@ dialog::backdrop {
     background: white;
   }
 }
+.presentation .topbar {
+  height: 50px;
+}
+.presentation main {
+  padding: 18px 24px 36px;
+}
+.presentation .lesson-heading {
+  margin-bottom: 12px;
+}
+.presentation .lesson-heading .eyebrow,
+.presentation .lesson-intro > p,
+.presentation .playback > span,
+.presentation #preset-caption {
+  display: none;
+}
+.presentation .lesson-heading h1 {
+  font-size: 28px;
+}
+.presentation .lesson-heading .question {
+  font-size: 17px;
+}
+.presentation .lesson-intro {
+  padding: 12px 16px;
+}
+.presentation .board-toolbar {
+  justify-content: flex-end;
+  padding: 8px 12px;
+}
+.presentation .feedback {
+  font-size: 19px;
+}
+.presentation .playback {
+  padding: 8px 12px;
+}
+@media (min-width: 761px) and (max-width: 1499px) {
+  .sidebar {
+    transform: translateX(-100%);
+    visibility: hidden;
+    width: 280px;
+    box-shadow: 10px 0 40px #163b4b33;
+  }
+  .sidebar.open {
+    transform: translateX(0);
+    visibility: visible;
+  }
+  .workspace {
+    margin-left: 0;
+  }
+  .topbar #menu {
+    display: inline-grid;
+  }
+  .presentation .topbar #menu {
+    display: none;
+  }
+}
+@media (min-width: 1001px) and (max-width: 1499px) {
+  body:not(.presentation) .lab-grid {
+    grid-template-columns: minmax(0, 1fr) 290px;
+  }
+  body:not(.presentation) .control-panel {
+    display: block;
+  }
+}
 
 .diagram.enlarged svg {
   min-width: 1000px;
+}
+.board-toolbar {
+  flex-wrap: wrap;
+  padding-bottom: 10px;
+  font-size: 14px;
+}
+.board-toolbar > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.board-toolbar button {
+  font-size: 14px;
+}
+.presets button[aria-pressed="true"],
+.comparison-switch button[aria-pressed="true"] {
+  background: var(--deep);
+  border-color: var(--deep);
+  color: white;
+}
+.number-wrap {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  font-size: 14px;
+  color: var(--teal);
+}
+.number-wrap input {
+  width: 78px;
+  min-width: 0;
+  border: 1px solid #a9c7d2;
+  border-radius: 6px;
+  padding: 4px 6px;
+  text-align: right;
+  font-size: 15px;
+  color: var(--ink);
+  background: #f5fbfc;
+  font-variant-numeric: tabular-nums;
+}
+.field-top {
+  align-items: center;
+}
+.range-ends {
+  font-size: 14px;
+  color: var(--muted);
+}
+.playback {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+  padding: 12px 18px;
+  background: #f3f9fb;
+  border-block: 1px solid var(--line);
+  font-size: 14px;
+}
+.playback button {
+  font-size: 14px;
+}
+.playback label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-left: auto;
+  white-space: nowrap;
+}
+.playback select {
+  width: auto;
+  font-size: 14px;
+  padding-block: 8px;
+}
+.playback > span {
+  width: 100%;
+  color: var(--muted);
+  font-size: 14px;
+}
+.learning-path {
+  display: flex;
+  gap: 15px;
+  align-items: center;
+  padding: 12px 16px;
+  border: 1px solid #c3dfe4;
+  background: #eaf5f7;
+  border-radius: 10px;
+  margin-bottom: 22px;
+  font-size: 15px;
+}
+.learning-path a {
+  margin-left: auto;
+  color: var(--teal);
+  text-decoration: underline;
+}
+#comparison-dialog {
+  width: min(1040px, 95vw);
+  max-height: 94vh;
+}
+.presentation .topbar #menu {
+  display: none;
+}
+#comparison-dialog .dialog-top h2 {
+  font-size: 22px;
+}
+.comparison-switch {
+  display: flex;
+  gap: 10px;
+  margin-top: 18px;
+}
+#comparison-diagram {
+  padding: 10px 0 0;
+}
+.comparison-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 270px;
+  gap: 20px;
+  align-items: start;
+}
+#comparison-diagram svg {
+  min-width: 0;
+}
+.comparison-details .feedback {
+  margin: 18px 0 0;
+  padding: 14px;
+  font-size: 15px;
+}
+.comparison-details th,
+.comparison-details td {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 900px) {
+  .comparison-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 760px) {
+  #comparison-diagram svg {
+    min-width: 720px;
+  }
+}
+#comparison-changes {
+  overflow-x: auto;
+}
+#comparison-changes table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 15px;
+}
+#comparison-changes caption {
+  text-align: left;
+  font-weight: 650;
+  margin-bottom: 9px;
+}
+#comparison-changes td,
+#comparison-changes th {
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  padding: 10px;
+}
+#comparison-changes thead {
+  background: #eef6f8;
+}
+.diagram[tabindex="0"]:focus-visible {
+  outline: 3px solid #26a6bf;
+  outline-offset: -3px;
+}
+@media (min-width: 761px) and (max-width: 1000px) {
+  body:not(.presentation) .lab-grid {
+    grid-template-columns: 1fr;
+  }
+  body:not(.presentation) .control-panel {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 25px;
+  }
+  .control-panel h2,
+  .control-hint {
+    grid-column: 1/-1;
+  }
+}
+@media (max-width: 760px) {
+  .board-toolbar > div {
+    gap: 6px;
+  }
+  .playback label {
+    margin-left: 0;
+  }
+  #comparison-dialog {
+    padding: 16px;
+  }
+  .learning-path {
+    flex-wrap: wrap;
+    gap: 8px 15px;
+  }
+}
+@media print {
+  .playback,
+  .learning-path,
+  .comparison-switch {
+    display: none !important;
+  }
 }
 @media (min-width: 761px) and (max-width: 1200px) {
   .lab-grid,

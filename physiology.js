@@ -21,7 +21,10 @@
           "'": "&#39;",
         })[c],
     );
-  const f = (v, digits = 1) => Number(v).toFixed(digits).replace(/\.0$/, "");
+  const f = (v, digits = 1) =>
+    (Math.abs(v) < 0.5 * 10 ** -digits ? 0 : Number(v))
+      .toFixed(digits)
+      .replace(/\.0$/, "");
   const rad = (d) => (d * Math.PI) / 180;
   const T = (x, y, text, color = C.ink, size = 22, anchor = "start") =>
     `<text x="${f(x, 3)}" y="${f(y, 3)}" fill="${color}" font-size="${size}" text-anchor="${anchor}">${esc(text)}</text>`;
@@ -40,6 +43,17 @@
     return (
       line(x1, y1, x2, y2, color, width) +
       `<path d="M ${x2 - 12 * Math.cos(a - 0.5)} ${y2 - 12 * Math.sin(a - 0.5)} L ${x2} ${y2} L ${x2 - 12 * Math.cos(a + 0.5)} ${y2 - 12 * Math.sin(a + 0.5)}" fill="none" stroke="${color}" stroke-width="${width}"/>`
+    );
+  };
+  const arcArrow = (cx, cy, radius, from, to, color, width = 4) => {
+    const points = Array.from({ length: 25 }, (_, i) => {
+      const a = rad(from + ((to - from) * i) / 24);
+      return [cx + radius * Math.sin(a), cy - radius * Math.cos(a)];
+    });
+    if (Math.abs(to - from) < 0.05) return circle(...points[0], 4, color);
+    return (
+      path(points, color, width) +
+      arrow(...points[23], ...points[24], color, width)
     );
   };
   const svg = (name, body) =>
@@ -169,6 +183,36 @@
           : (direction * speed * slowFraction) / (1 - slowFraction),
     };
   }
+  function nystagmusTrace(s, seconds = 8) {
+    const m = nystagmusModel(s),
+      segments = [];
+    for (let cycle = 0; cycle * m.period < seconds; cycle++) {
+      for (const [phase, p0, p1, a0, a1] of [
+        [
+          "慢相",
+          0,
+          0.88,
+          m.direction * m.amplitude,
+          -m.direction * m.amplitude,
+        ],
+        [
+          "快相",
+          0.88,
+          1,
+          -m.direction * m.amplitude,
+          m.direction * m.amplitude,
+        ],
+      ]) {
+        const t0 = (cycle + p0) * m.period,
+          fullEnd = (cycle + p1) * m.period;
+        if (t0 >= seconds) continue;
+        const t1 = Math.min(fullEnd, seconds),
+          end = a0 + ((t1 - t0) / (fullEnd - t0)) * (a1 - a0);
+        segments.push({ phase, t0, t1, a0, a1: end });
+      }
+    }
+    return segments;
+  }
 
   const lessons = [
     {
@@ -289,10 +333,7 @@
         return {
           svg: svg("内耳传感器与刺激对应", b),
           feedback: `当前${{ turn: "转头", slide: "水平加速", lift: "竖直加速", sound: "声音振动" }[s.motion]}，青色标出${names[active]}。${s.organ === active ? "你选中的结构与本次刺激对应。" : "当前查看的" + names[s.organ] + "具有不同的主要感觉任务。"}`,
-          metrics: [
-            { label: "当前刺激主要关联", value: names[active] },
-            { label: "正在查看", value: names[s.organ] },
-          ],
+          metrics: [{ label: "当前刺激主要关联", value: names[active] }],
           explanation:
             "这是突出功能分工的结构示意。三个半规管分布在不同平面；两个耳石器都接收重力与线性加速度的分量，取向不同。",
         };
@@ -336,15 +377,18 @@
           circle(322, 188, 22, C.teal) +
           T(140, 240, "左侧", C.purple, 22, "middle") +
           T(322, 240, "右侧", C.teal, 22, "middle");
-        if (m.speed)
-          b += arrow(
-            231,
-            285,
-            231 - Math.sign(m.speed) * (40 + Math.abs(m.speed) * 0.8),
-            285,
-            C.orange,
-            5,
-          );
+        if (m.speed) {
+          const sweep = -Math.sign(m.speed) * (20 + Math.abs(m.speed) * 1.1);
+          b += `<g data-head-turn="${m.speed > 0 ? "left" : "right"}">${arcArrow(231, 185, 118, -sweep / 2, sweep / 2, C.orange, 5)}</g>`;
+        }
+        b += T(
+          231,
+          300,
+          m.speed ? "弧箭头：绕头部转动" : "头部静止",
+          C.muted,
+          21,
+          "middle",
+        );
         b += T(
           231,
           335,
@@ -404,14 +448,14 @@
       lead: "比较“头倾斜”和“保持直立、水平加速”。本页配对两种运动，让横向合信号相等，同时保留竖直分量供比较。",
       controls: [
         select("mode", "运动方式", "tilt", [
-          ["tilt", "头向左倾斜"],
+          ["tilt", "头向右倾斜"],
           ["translation", "直立、向左加速"],
         ]),
         range("angle", "配对的倾斜角", 25, 0, 40, 1, "°"),
       ],
       presets: [
-        { label: "头倾斜 30°", values: { mode: "tilt", angle: 30 } },
-        { label: "换成水平加速", values: { mode: "translation", angle: 30 } },
+        { label: "头向右倾斜 30°", values: { mode: "tilt", angle: 30 } },
+        { label: "保持横向分量，改看平移", values: { mode: "translation" } },
         { label: "回到直立静止", values: { mode: "tilt", angle: 0 } },
       ],
       render(s) {
@@ -419,10 +463,10 @@
           scale = 12;
         let b =
           T(32, 40, "实际运动", C.ink, 25) +
-          T(480, 40, "在头坐标中分解信号", C.ink, 25);
+          T(480, 40, "头坐标：右、下为正", C.ink, 25);
         b +=
           line(45, 326, 410, 326, C.grid, 4) +
-          `<g transform="rotate(${-m.tilt} 225 260)">${line(225, 300, 225, 200, C.ink, 10)}${circle(225, 145, 56, "#edf4f8", C.ink, 3)}${path(
+          `<g data-head-tilt="${m.tilt}" transform="rotate(${m.tilt} 225 260)">${line(225, 300, 225, 200, C.ink, 10)}${circle(225, 145, 56, "#edf4f8", C.ink, 3)}${path(
             [
               [210, 93],
               [225, 76],
@@ -430,15 +474,18 @@
             ],
             C.ink,
             3,
-          )}</g>`;
+          )}${arrow(225, 145, 308, 145, C.muted, 2)}${T(298, 135, "右", C.muted, 18)}</g>`;
         b += line(225, 82, 225, 300, C.grid, 2, "6 5");
+        b +=
+          arrow(75, 135, 75, 265, C.orange, 4) +
+          T(75, 298, "重力", C.orange, 20, "middle");
         if (s.mode === "translation" && m.ax)
           b += arrow(300, 363, 300 + m.ax * 26, 363, C.purple, 5);
         b += T(
           225,
           410,
           s.mode === "tilt"
-            ? `头倾斜 ${f(m.tilt)}°`
+            ? `头向右倾斜 ${f(m.tilt)}°`
             : `加速度向左 ${f(-m.ax, 2)} m/s²`,
           C.ink,
           24,
@@ -455,6 +502,25 @@
         if (m.ax) b += arrow(ox, oy, ox - m.ax * scale, oy, C.purple, 5);
         b += arrow(ox, oy, ox + m.netX * scale, oy + m.netZ * scale, C.teal, 3);
         b +=
+          line(
+            ox + m.netX * scale,
+            oy,
+            ox + m.netX * scale,
+            oy + m.netZ * scale,
+            C.teal,
+            2,
+            "5 5",
+          ) +
+          line(
+            ox,
+            oy + m.netZ * scale,
+            ox + m.netX * scale,
+            oy + m.netZ * scale,
+            C.teal,
+            2,
+            "5 5",
+          );
+        b +=
           T(480, 80, "橙：重力；紫：−加速度", C.muted, 21) +
           T(480, 114, "青：耳石器接收的合信号 g − a", C.teal, 21);
         b += T(
@@ -466,7 +532,10 @@
         );
         return {
           svg: svg("重力与平移加速度的耳石信号", b),
-          feedback: `${s.mode === "tilt" ? `倾斜 ${f(m.tilt)}° 时，重力在头坐标中的横向分量为 ${f(m.netX, 2)} m/s²。` : `头保持直立，向左加速度 ${f(-m.ax, 2)} m/s² 产生相同的横向合信号 ${f(m.netX, 2)} m/s²。`}这组比较只匹配横向分量；竖直分量也要一起读取。区分倾斜和平移还需要结合头转动、视觉等信息。`,
+          feedback:
+            m.angle === 0
+              ? "配对角为 0°，两种情况都回到直立、无水平加速度：横向信号为 0，竖直分量为 9.81 m/s²。增大角度后再切换运动方式，比较两种运动的信号。"
+              : `${s.mode === "tilt" ? `头向右倾斜 ${f(m.tilt)}°，头的“右”轴也随之倾斜；向下的重力沿该轴产生向右分量 ${f(m.netX, 2)} m/s²。` : `头保持直立，向左加速度 ${f(-m.ax, 2)} m/s² 使 −a 指向右，产生横向合信号 ${f(m.netX, 2)} m/s²。`}切换运动方式，横向分量相同，竖直分量随之改变。中枢结合头转动、视觉等信息区分倾斜与平移。`,
           metrics: [
             { label: "横向合信号", value: f(m.netX, 2) + " m/s²" },
             { label: "竖直合信号", value: f(m.netZ, 2) + " m/s²" },
@@ -485,24 +554,33 @@
       chapter: "foundations",
       title: "前庭眼反射与视线稳定",
       question: "头转动时，眼要怎样运动才能让视线仍指向同一个目标？",
-      lead: "先把增益设为 1，再降到 0.5；拖动运动时相。观察头角、眼在头内的角度相加后，视线还剩多少偏移。",
+      lead: "播放或拖动运动时相，观察青色弧箭头如何从头朝向转到视线方向。再把增益从 1 降到 0.5，比较视线能否留在目标上。",
       controls: [
         range("gain", "VOR 增益", 1, 0, 1.5, 0.05),
         range("phase", "运动时相", 60, 0, 360, 5, "°"),
         range("amplitude", "头转动幅度", 20, 5, 30, 1, "°"),
-        range("delay", "眼运动滞后相位", 0, 0, 90, 5, "°"),
+        {
+          ...range("delay", "眼运动滞后相位", 0, 0, 90, 5, "°"),
+          hiddenWhen: { gain: 0 },
+        },
       ],
+      animation: {
+        control: "phase",
+        duration: 8000,
+        loop: true,
+        label: "循环播放",
+      },
       presets: [
         {
           label: "完整补偿",
           values: { gain: 1, phase: 60, amplitude: 20, delay: 0 },
         },
         {
-          label: "增益降为 0.5",
+          label: "增益 0.5",
           values: { gain: 0.5, phase: 60, amplitude: 20, delay: 0 },
         },
         {
-          label: "增益为 1 但发生滞后",
+          label: "增益 1，滞后 45°",
           values: { gain: 1, phase: 60, amplitude: 20, delay: 45 },
         },
       ],
@@ -517,7 +595,7 @@
         let b =
           T(35, 40, "固定目标与当前视线", C.ink, 25) +
           circle(cx, 61, 11, C.teal) +
-          T(cx + 24, 66, "固定目标", C.teal, 22);
+          T(36, 94, "固定目标", C.teal, 22);
         b +=
           circle(cx, cy, 63, "#f2f6fa", C.ink, 3) +
           `<g transform="rotate(${m.head} ${cx} ${cy})">${path(
@@ -533,7 +611,9 @@
           line(cx, cy, cx, 61, C.teal, 2, "7 5") +
           arrow(cx, cy, ...tip(m.head), C.purple, 4) +
           arrow(cx, cy, ...tip(m.gaze), C.orange, 4);
+        b += `<g data-eye-rotation="${m.eye}" data-eye-from="${m.head}" data-eye-to="${m.gaze}">${arcArrow(cx, cy, 108, m.head, m.gaze, C.teal, 4)}</g>`;
         b +=
+          T(36, 318, "青弧：眼在头内转动", C.teal, 21) +
           T(36, 350, `头角 ${f(m.head)}° + 眼角 ${f(m.eye)}°`, C.ink, 23) +
           T(36, 387, `= 视线偏移 ${f(m.gaze)}°`, C.orange, 26) +
           T(36, 427, "紫：头朝向；橙：空间中的视线", C.muted, 20);
@@ -581,14 +661,14 @@
           T(x0, 442, "紫头角 · 青眼角 · 橙视线", C.muted, 21);
         return {
           svg: svg("前庭眼反射补偿和视线偏移", b),
-          feedback: `当前头角 ${f(m.head)}°，眼在头内转过 ${f(m.eye)}°，相加后视线偏移 ${f(m.gaze)}°。${m.gain === 1 && m.delay === 0 ? "整条橙线保持在 0：头转动被反向眼动抵消。" : m.delay ? "即使幅度足够，时相滞后也会使视线移动。" : "补偿不足或过多时，橙线离开 0，目标在视网膜上发生相对移动。"}`,
+          feedback: `当前头角 ${f(m.head)}°，眼在头内转过 ${f(m.eye)}°，相加后视线偏移 ${f(m.gaze)}°。${m.gain === 0 ? "增益为 0，眼动补偿为 0，视线随头一起转动。" : m.gain === 1 && m.delay === 0 ? "整条橙线保持在 0：头转动被反向眼动抵消。" : m.delay ? "即使幅度足够，时相滞后也会使视线移动。" : "补偿不足或过多时，橙线离开 0，目标在视网膜上发生相对移动。"}`,
           metrics: [
             { label: "当前视线偏移", value: f(m.gaze) + "°" },
             { label: "当前视线角速度", value: f(m.slip) + "°/s" },
             { label: "眼速幅值 / 头速幅值", value: f(m.gain, 2) },
           ],
           explanation:
-            "示意模型采用 0.5 Hz 正弦头运动和远处固定目标；同频条件下，眼速与头速的幅值比就是这里的增益。",
+            "示意模型每个周期代表 2 秒（0.5 Hz），播放时放慢观察。目标固定在远处；同频条件下，眼速与头速的幅值比就是这里的增益。",
         };
       },
       takeaway: "稳定视线需要眼动在方向、幅度与时相上配合头运动。",
@@ -605,8 +685,14 @@
           ["open", "睁眼"],
           ["closed", "闭眼"],
         ]),
-        range("scene", "视觉线索报告的倾斜", 8, -12, 12, 1, "°"),
-        range("visual", "视觉线索可靠性", 80, 0, 100, 5),
+        {
+          ...range("scene", "视觉线索报告的倾斜", 8, -12, 12, 1, "°"),
+          visibleWhen: { vision: "open" },
+        },
+        {
+          ...range("visual", "视觉线索可靠性", 80, 0, 100, 5),
+          visibleWhen: { vision: "open" },
+        },
         range("proprio", "本体线索可靠性", 80, 0, 100, 5),
         range("vestibular", "前庭线索可靠性", 80, 0, 100, 5),
       ],
@@ -622,7 +708,7 @@
           },
         },
         {
-          label: "只让视觉线索倾斜",
+          label: "视觉线索倾斜 9°",
           values: {
             vision: "open",
             scene: 9,
@@ -632,7 +718,7 @@
           },
         },
         {
-          label: "降低视觉可靠性",
+          label: "视觉可靠性 10",
           values: {
             vision: "open",
             scene: 9,
@@ -642,7 +728,7 @@
           },
         },
         {
-          label: "闭眼并减弱脚下线索",
+          label: "闭眼，本体可靠性 10",
           values: {
             vision: "closed",
             scene: 9,
@@ -727,8 +813,7 @@
               value: m.estimate === null ? "无法估计" : f(m.estimate, 2) + "°",
             },
           ],
-          explanation:
-            "模型把可靠性归一化后求加权平均，用来说明重加权的方向。人体姿态控制还包含感觉延迟、反馈和运动策略。",
+          explanation: "将三种可靠性归一化后，对各自的倾斜读数求加权平均。",
         };
       },
       takeaway:
@@ -740,7 +825,7 @@
       chapter: "foundations",
       title: "眼震的慢相与快相",
       question: "眼球大部分时间向左漂移，为什么仍可能叫“右向眼震”？",
-      lead: "拖动一个周期的进度，观察眼位和波形；再切换快相方向。眼震方向按受试者的快相方向命名。",
+      lead: "慢放一个周期，观察眼球缓慢漂移与快速回跳。保持眼位幅度不变，再提高慢相速度：固定 8 秒的图中，斜率和周期数怎样改变？",
       controls: [
         select("direction", "快相方向（受试者）", "right", [
           ["right", "向右"],
@@ -750,6 +835,12 @@
         range("speed", "慢相速度大小", 10, 5, 30, 1, "°/s"),
         range("amplitude", "眼位幅度", 10, 5, 15, 1, "°"),
       ],
+      animation: {
+        control: "phase",
+        duration: 8000,
+        loop: true,
+        label: "循环播放",
+      },
       presets: [
         {
           label: "右向眼震的慢相",
@@ -797,38 +888,34 @@
         b +=
           T(518, 84, `${fast}向眼震`, C.purple, 30) +
           T(518, 124, `慢相向${slow}，快相向${fast}`, C.ink, 24) +
-          T(518, 164, `一个周期 ${f(m.period, 2)} 秒`, C.muted, 22);
+          T(
+            518,
+            164,
+            `周期 ${f(m.period, 2)} 秒 · 每秒 ${f(1 / m.period, 2)} 次`,
+            C.muted,
+            21,
+          );
         const x0 = 75,
           y0 = 314,
           w = 770,
-          ys = 4.5;
+          ys = 4.5,
+          seconds = 8;
+        b += rect(x0, 232, (w * m.period) / seconds, 160, "#eef7fa");
         for (const val of [-15, 0, 15])
           b +=
             line(x0, y0 - val * ys, x0 + w, y0 - val * ys, C.grid) +
             T(x0 - 15, y0 - val * ys + 7, val, C.muted, 18, "end");
-        for (let k = 0; k < 3; k++) {
-          const start = x0 + (w * k) / 3,
-            split = start + (w * 0.88) / 3,
-            end = x0 + (w * (k + 1)) / 3;
-          b +=
-            path(
-              [
-                [start, y0 - m.direction * m.amplitude * ys],
-                [split, y0 + m.direction * m.amplitude * ys],
-              ],
-              C.teal,
-              4,
-            ) +
-            path(
-              [
-                [split, y0 + m.direction * m.amplitude * ys],
-                [end, y0 - m.direction * m.amplitude * ys],
-              ],
-              C.orange,
-              4,
-            );
-        }
-        const xp = x0 + (w * Number(s.phase)) / 300;
+        for (const segment of nystagmusTrace(s, seconds))
+          b += path(
+            [
+              [x0 + (w * segment.t0) / seconds, y0 - segment.a0 * ys],
+              [x0 + (w * segment.t1) / seconds, y0 - segment.a1 * ys],
+            ],
+            segment.phase === "慢相" ? C.teal : C.orange,
+            4,
+          );
+        const elapsed = (m.period * Number(s.phase)) / 100,
+          xp = x0 + (w * elapsed) / seconds;
         b +=
           line(xp, 220, xp, 400, C.ink, 2, "5 5") +
           circle(
@@ -837,33 +924,33 @@
             7,
             m.phase === "慢相" ? C.teal : C.orange,
           );
-        for (let k = 0; k <= 3; k++)
+        for (let k = 0; k <= 8; k += 2)
           b += T(
-            x0 + (w * k) / 3,
+            x0 + (w * k) / seconds,
             427,
-            f(k * m.period, 2) + " s",
+            k + " s",
             C.muted,
             18,
-            k === 0 ? "start" : k === 3 ? "end" : "middle",
+            k === 0 ? "start" : k === 8 ? "end" : "middle",
           );
         b += T(
           435,
           220,
-          "眼位（°）：青色慢相，橙色快相",
+          "眼位（°）· 浅底为首个周期 · 青慢相，橙快相",
           C.muted,
           21,
           "middle",
         );
         return {
           svg: svg("眼震眼位与慢相快相波形", b),
-          feedback: `这是${fast}向急跳性眼震：较慢的漂移向${slow}，快速回跳向${fast}。当前进度 ${s.phase}% 位于${m.phase}，眼位为 ${f(m.position)}°。命名依据快相方向，而慢相速度用于描述漂移的强度。`,
+          feedback: `这是${fast}向急跳性眼震：慢相向${slow}，快相向${fast}。首个周期已过 ${f(elapsed, 2)} 秒（${s.phase}%），当前为${m.phase}，眼位 ${f(m.position)}°。横轴始终为 8 秒；幅度不变时，慢相速度越大，青线越陡，周期越短。`,
           metrics: [
             { label: "眼震名称", value: fast + "向眼震" },
             { label: "当前阶段", value: m.phase },
-            { label: "慢相速度大小", value: f(m.speed) + "°/s" },
+            { label: "一个周期时长", value: f(m.period, 2) + " s" },
           ],
           explanation:
-            "波形采用匀速慢相与快速回跳的示意模型。这里讨论急跳性眼震；摆动性眼震没有同样的慢相—快相分段。",
+            "波形采用匀速慢相与快速回跳的示意模型。图中时间由速度和幅度计算，播放器将首个周期放慢呈现。急跳性眼震按快相命名；摆动性眼震没有这样的分段。",
         };
       },
       takeaway: "先识别慢相和快相，再按快相命名方向；左右均采用受试者坐标。",
@@ -876,6 +963,7 @@
     vorModel,
     sensoryModel,
     nystagmusModel,
+    nystagmusTrace,
   };
   globalThis.VEST_PHYSIOLOGY = model;
   globalThis.VEST_LESSONS = (globalThis.VEST_LESSONS || []).concat(lessons);

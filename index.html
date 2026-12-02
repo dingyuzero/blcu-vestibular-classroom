@@ -10,13 +10,14 @@
     <meta name="theme-color" content="#103b4a" />
     <title>眩晕与平衡障碍教学实验室 · 北京语言大学 Ding Lab</title>
     <link rel="icon" type="image/svg+xml" href="icon.svg" />
-    <link rel="stylesheet" href="styles.css?v=1.0.0" />
-    <script defer src="physiology.js?v=1.0.0"></script>
-    <script defer src="assessment.js?v=1.0.0"></script>
-    <script defer src="diseases.js?v=1.0.0"></script>
-    <script defer src="rehabilitation.js?v=1.0.0"></script>
-    <script defer src="practice.js?v=1.0.0"></script>
-    <script defer src="app.js?v=1.0.0"></script>
+    <link rel="stylesheet" href="styles.css?v=1.1.0" />
+    <script defer src="physiology.js?v=1.1.0"></script>
+    <script defer src="assessment.js?v=1.1.0"></script>
+    <script defer src="diseases.js?v=1.1.0"></script>
+    <script defer src="rehabilitation.js?v=1.1.0"></script>
+    <script defer src="practice.js?v=1.1.0"></script>
+    <script defer src="classroom-core.js?v=1.1.0"></script>
+    <script defer src="app.js?v=1.1.0"></script>
   </head>
   <body>
     <a class="skip" href="#main">跳到内容</a>
@@ -62,12 +63,12 @@
       <main id="main" tabindex="-1"></main>
       <footer>
         北京语言大学 Ding Lab <span>从运动感觉，走向临床理解。</span
-        ><a href="#guide">v1.0.0</a>
+        ><a href="#guide">v1.1.0</a>
       </footer>
     </div>
-    <dialog id="search-dialog">
+    <dialog id="search-dialog" aria-labelledby="search-title">
       <div class="dialog-top">
-        <h2>查找一个概念</h2>
+        <h2 id="search-title">查找一个概念</h2>
         <button id="close-search" class="icon-button" aria-label="关闭搜索">
           ×
         </button>
@@ -81,6 +82,31 @@
           autocomplete="off"
       /></label>
       <div id="search-results"></div>
+    </dialog>
+    <dialog id="comparison-dialog" aria-labelledby="comparison-title">
+      <div class="dialog-top">
+        <h2 id="comparison-title">对照前后</h2>
+        <button id="close-comparison" class="icon-button" aria-label="关闭对照">
+          ×
+        </button>
+      </div>
+      <div class="comparison-switch" role="group" aria-label="选择查看的情境">
+        <button id="view-reference" aria-pressed="false">保留的对照</button
+        ><button id="view-current" aria-pressed="true">当前实验</button>
+      </div>
+      <div class="comparison-layout">
+        <div
+          class="diagram"
+          id="comparison-diagram"
+          tabindex="0"
+          role="region"
+          aria-label="对照图形，可横向滚动"
+        ></div>
+        <div class="comparison-details">
+          <div id="comparison-changes"></div>
+          <p id="comparison-feedback" class="feedback" aria-live="polite"></p>
+        </div>
+      </div>
     </dialog>
     <div id="toast" role="status" aria-live="polite"></div>
     <noscript>请启用 JavaScript，以使用交互图形。</noscript>
